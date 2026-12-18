@@ -316,7 +316,7 @@ const AGE=['Last 12 months','1 to 2 years ago','Over 2 years ago'];
 const sinceOf=r=>{if(r[3]>1||!r[7])return 0;const k=META.trucks[r[4]];if(!k)return 0;const d=k[0]-r[7];return d>=0&&d<400000?d:0};
 const stIdx=n=>META.status.indexOf(n);
 let VEH={};
-const LAYOUT={12:[['Front 1',1],['Lifter',1],['Dummy',2],['Crown',2]],14:[['Front 1',1],['Front 2',1],['Lifter',1],['Dummy',2],['Crown',2]],16:[['Front 1',1],['Front 2',1],['Lifter',2],['Dummy',2],['Crown',2]],18:[['Front 1',1],['Lifter',2],['Dummy 1',2],['Dummy 2',2],['Crown',2]]};
+const LAYOUT={12:[['Front 1',1],['Lifter',1],['Dummy',2],['Crown',2]],14:[['Front 1',1],['Front 2',1],['Lifter',1],['Dummy',2],['Crown',2]],16:[['Front 1',1],['Front 2',1],['Lifter',2],['Dummy',2],['Crown',2]],18:[['Front 1',1],['Crown',2],['Lifter',2],['Dummy 1',2],['Dummy 2',2]]};
 const layoutOf=t=>(VEH[t]&&LAYOUT[VEH[t][1]])||null;
 const capOf=(t,pos)=>{const l=layoutOf(t),a=pos.replace(/^(LH|RH) /,'');if(l){const x=l.find(y=>y[0]===a);return x?x[1]:0}return a.includes('Front')?1:2};
 
