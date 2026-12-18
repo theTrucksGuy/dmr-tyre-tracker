@@ -154,7 +154,6 @@ td.r,th.r{text-align:right}
 .fld textarea{min-height:120px;font-family:var(--mono);font-size:13px}
 .fld small{color:var(--muted);font-size:12.5px}
 .byrow{display:flex;flex-direction:column;gap:4px;width:240px;max-width:100%}.idrow{display:flex;gap:14px;flex-wrap:wrap}
-#pinsetup,#pinchange{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px;font-size:14px}#pinsetup{border-left:4px solid var(--accent)}#pinsetup[hidden]{display:none}#pinchange summary{cursor:pointer;color:var(--muted)}
 .pinline{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.pinline input{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:8px 10px;width:170px}.pinline button{background:var(--rubber);color:var(--rubber-ink);border:0;border-radius:5px;padding:8px 14px;cursor:pointer}
 .savebtn{grid-column:1/-1;justify-self:start;background:var(--accent);color:#fff;border:0;border-radius:5px;padding:10px 22px;font:600 17px var(--display);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
 .savebtn:disabled{opacity:.5;cursor:not-allowed}
@@ -167,10 +166,7 @@ tr.void td{text-decoration:line-through;color:var(--muted)}tr.void td:last-child
   <section class="view" id="v-entry">
     <div class="entry">
       <div id="dbnote"></div>
-      <div class="idrow"><div class="byrow"><label for="by">Entered by</label><input id="by" type="text" autocomplete="name" placeholder="Your name"></div>
-      <div class="byrow"><label for="pin">Entry PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Team PIN"></div></div>
-      <div id="pinsetup" hidden><b>No entry PIN has been set yet.</b> Choose the PIN your team will use to save entries (4 to 20 characters).<div class="pinline"><input id="newpin" type="password" autocomplete="off" aria-label="New PIN" placeholder="New PIN"><button type="button" id="setpin">Set PIN</button></div><div class="msg" id="pinmsg" role="status"></div></div>
-      <details id="pinchange"><summary>Change the entry PIN</summary><div class="pinline"><input id="oldpin2" type="password" autocomplete="off" aria-label="Current PIN" placeholder="Current PIN"><input id="newpin2" type="password" autocomplete="off" aria-label="New PIN" placeholder="New PIN"><button type="button" id="chgpin">Change PIN</button></div><div class="msg" id="pinmsg2" role="status"></div></details>
+      <div class="idrow"><div class="byrow"><label for="by">Entered by</label><input id="by" type="text" autocomplete="name" placeholder="Your name"></div></div>
       <div class="chips" id="modes"><button type="button" data-m="fit">Fit tyre</button><button type="button" data-m="rem">Remove tyre</button><button type="button" data-m="rot">Rotate</button><button type="button" data-m="reg">Register new tyres</button></div>
       <datalist id="dl-trucks"></datalist><datalist id="dl-stock"></datalist>
 
@@ -361,10 +357,10 @@ const GATE='1cd810cc0737174395520337c25df206d1c1b922993e6db913dd9a8b30ea9cac';
 async function gateHash(p){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('dmr-tyre:'+p));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function openApp(){$('#gate').hidden=true;document.body.classList.remove('locked');startApp()}
 (function(){let ok=false;try{ok=localStorage.getItem('tt.gate')===GATE}catch(_){}
-  if(ok){openApp();return}
+  if(ok){gateHash(getPin()).then(h=>{if(h===GATE)openApp();else $('#gatePin').focus()});return}
   $('#gatePin').focus();
   $('#gateForm').addEventListener('submit',async ev=>{ev.preventDefault();const h=await gateHash($('#gatePin').value.trim());
-    if(h===GATE){try{localStorage.setItem('tt.gate',GATE)}catch(_){}openApp()}else{$('#gateErr').textContent='Wrong PIN. Try again.';$('#gatePin').value='';$('#gatePin').focus()}});
+    if(h===GATE){try{localStorage.setItem('tt.gate',GATE);localStorage.setItem('tt.pin',$('#gatePin').value.trim())}catch(_){}openApp()}else{$('#gateErr').textContent='Wrong PIN. Try again.';$('#gatePin').value='';$('#gatePin').focus()}});
 })();
 
 function rebuild(){
@@ -404,7 +400,8 @@ function applyEntry(e){
 /* ---------- shared store (Supabase) ---------- */
 const SB='https://hyeowoulrgdprhnebclo.supabase.co',KEY='sb_publishable_M5N3_yPSXkw7LTBsKhiaEw_jDLzYC8o';
 const HD={apikey:KEY,Authorization:'Bearer '+KEY,'Content-Type':'application/json'};
-let EMAP={},lastUp='',pinSet=true,pulling=false;
+let EMAP={},lastUp='',pulling=false;
+function getPin(){try{return localStorage.getItem('tt.pin')||''}catch(_){return ''}}
 async function rpc(fn,args){const r=await fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:HD,body:JSON.stringify(args||{})});const j=await r.json().catch(()=>null);if(!r.ok)throw new Error((j&&j.message)||'The server refused the request.');return j}
 async function pull(){
   if(pulling)return false;pulling=true;let changed=false;
@@ -416,7 +413,7 @@ async function pull(){
   }finally{pulling=false}
   return changed}
 async function connect(){
-  try{await pull();dbState='ok';canWrite=true;try{pinSet=await rpc('tyre_pin_is_set')}catch(_){}}catch(e){dbState='none'}
+  try{await pull();dbState='ok';canWrite=true}catch(e){dbState='none'}
   drawBanner();rebuild();
   setInterval(async()=>{if(document.hidden)return;try{const c=await pull();if(dbState!=='ok'){dbState='ok';drawBanner()}if(c)rebuild()}catch(e){if(dbState==='ok'){dbState='slow';drawBanner()}}},20000);
 }
@@ -425,19 +422,15 @@ function drawBanner(){
   const msg={wait:'Connecting to the entry log…',slow:'The entry log cannot be reached right now. Entries shown may be out of date.',none:'The entry log cannot be reached. Check the internet connection and reload the page.',ok:''}[dbState];
   b.textContent=msg;b.style.display=msg?'':'none';
   document.querySelectorAll('.savebtn').forEach(x=>x.disabled=dbState!=='ok');
-  $('#pinsetup').hidden=pinSet;$('#pinchange').hidden=!pinSet;
 }
 async function saveEntries(list){
   if(dbState!=='ok')throw new Error('The entry log is not connected.');
-  const pin=$('#pin').value;if(!pin)throw new Error('Enter the entry PIN.');
+  const pin=getPin();if(!pin)throw new Error('Reload the page and enter the PIN again.');
   const now=Date.now(),by=$('#by').value.trim();
   await rpc('tyre_add_entries',{pin,entries:list.map((x,i)=>Object.assign({by,at:now+i},x))});
-  try{localStorage.setItem('tt.by',by);localStorage.setItem('tt.pin',pin)}catch(_){}
+  try{localStorage.setItem('tt.by',by)}catch(_){}
   await pull();rebuild();
 }
-$('#setpin').addEventListener('click',async()=>{const m=$('#pinmsg'),p=$('#newpin').value;try{await rpc('tyre_set_pin',{new_pin:p});pinSet=true;$('#pin').value=p;try{localStorage.setItem('tt.pin',p)}catch(_){}drawBanner()}catch(e){m.className='msg bad';m.textContent=e.message}});
-$('#chgpin').addEventListener('click',async()=>{const m=$('#pinmsg2'),p=$('#newpin2').value;try{await rpc('tyre_set_pin',{new_pin:p,old_pin:$('#oldpin2').value});$('#pin').value=p;$('#oldpin2').value=$('#newpin2').value='';try{localStorage.setItem('tt.pin',p)}catch(_){}m.className='msg good';m.textContent='PIN changed. Give the new PIN to your team.'}catch(e){m.className='msg bad';m.textContent=e.message}});
-try{$('#pin').value=localStorage.getItem('tt.pin')||''}catch(e){}
 
 /* ---------- trucks view ---------- */
 function drawList(){
@@ -538,7 +531,7 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('.rail'))docume
 
 async function saveOdo(btn){
   const r=BY[pop.dataset.s],msg=$('#odo-msg'),km=Math.round(+$('#odo-km').value||0),fk=Math.round(+$('#odo-fk').value||0),err=[],w=[];
-  if(!$('#by').value.trim()||!$('#pin').value)err.push('Enter your name and the entry PIN in the Tyre entry tab first.');
+  if(!$('#by').value.trim())err.push('Enter your name in the Tyre entry tab first.');
   if(!km&&fk===(r[7]||0))err.push('Enter the odometer reading in km.');
   if(km)kmWarn(r[4],km,w);
   const now=km||(META.trucks[r[4]]||[0])[0];
@@ -660,7 +653,7 @@ function drawLog(){
 $('#logBody').addEventListener('click',async ev=>{
   const b=ev.target.closest('[data-void]');if(!b)return;ev.stopPropagation();
   if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirm cancel';return}
-  const e=ENTRIES.find(x=>x.id===b.dataset.void);if(!e)return;const pin=$('#pin').value;if(!pin){b.textContent='Enter the PIN in Tyre entry first';b.dataset.sure='';return}b.disabled=true;
+  const e=ENTRIES.find(x=>x.id===b.dataset.void);if(!e)return;const pin=getPin();b.disabled=true;
   try{await rpc('tyre_void_entry',{pin,entry_id:e.id});await pull();rebuild()}catch(x){b.disabled=false;b.textContent=(x.message||'Could not cancel')+'. Try again'}
 });
 
