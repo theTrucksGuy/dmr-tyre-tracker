@@ -255,6 +255,10 @@ tr.void td{text-decoration:line-through;color:var(--muted)}tr.void td:last-child
 #pop .ht td:first-child,#pop .ht td.r{white-space:nowrap}
 #pop .ht tbody tr{cursor:default}
 #pop .ht tbody tr:hover{background:none}
+#pop .odo{display:flex;flex-direction:column;gap:10px;margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:5px}
+#pop .odo .acts{margin:0}
+#pop .acts button.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+#pop .msg{margin:0 0 8px}
 .tyre .b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .h-touch{display:none}
 @media (hover:none){.h-desk{display:none}.h-touch{display:inline}.tyre:hover{box-shadow:none}.tyre.pin{box-shadow:0 0 0 3px var(--accent)}tbody tr:hover{background:none}tbody tr.pin{background:var(--bg)}}
@@ -358,6 +362,7 @@ function rebuild(){
 function applyEntry(e){
   const km=+e.km||0;let r=BY[e.s];
   if(e.t==='reg'){if(r)return;r=[e.s,e.b||'',e.p||'',4,e.v||'','',e.d,0,'',0,0,[[e.d,7,e.v||'',0,'',0]]];T.push(r);BY[e.s]=r;return}
+  if(e.t==='odo'){if(km&&e.tr)META.trucks[e.tr]=[km,e.d];const fk=+e.fk||0;if(r&&fk&&r[3]<=1&&r[4]===e.tr){r[7]=fk;for(let i=r[11].length-1;i>=0;i--){if(r[11][i][1]<=4){r[11][i]=r[11][i].slice();r[11][i][3]=fk;break}}}return}
   if(!r){if(e.t!=='fit')return;r=[e.s,e.b||'',e.p||'',4,'','',e.d,0,'',0,0,[]];T.push(r);BY[e.s]=r}
   if(km&&e.tr)META.trucks[e.tr]=[km,e.d];
   if(e.t==='fit'){
@@ -442,7 +447,7 @@ function drawTruck(){
   const meta=veh?`${veh[1]}-tyre vehicle · <b>${filled} of ${veh[1]}</b> positions have a tyre on record`:`${ok.length} tyres on record · not in the vehicle list`;
   let h=`<div class="thead"><h2>${esc(veh?veh[0]:k)}</h2><span class="meta">${meta}${km?` · last odometer entry <span class="num">${nf(km[0])}</span> km on ${fd(km[1])}`:''}</span></div>
   <div class="legend"><span><i style="background:var(--new)"></i>Fitted new</span><span><i style="background:var(--old)"></i>From old pit</span><span><i style="background:var(--chassis)"></i>Came with vehicle</span><span><i style="background:var(--remould)"></i>Remould or repaired</span></div>
-  <p class="hint"><span class="h-desk">Hover over a tyre to see its running history. Click a tyre to remove it or change its position. Click an empty slot to fit a tyre there.</span><span class="h-touch">Tap a tyre to see its running history, remove it or change its position. Tap an empty slot to fit a tyre there.</span></p><div class="plan"><div class="cab">Cabin</div>`;
+  <p class="hint"><span class="h-desk">Hover over a tyre to see its running history. Click a tyre to update its KM, remove it or change its position. Click an empty slot to fit a tyre there.</span><span class="h-touch">Tap a tyre to see its history, update its KM, remove it or change its position. Tap an empty slot to fit a tyre there.</span></p><div class="plan"><div class="cab">Cabin</div>`;
   rows.forEach(row=>{
     const fill=(arr,side)=>arr.map(x=>tile(x)).join('')+Array(Math.max(0,row.cap-arr.length)).fill(`<button class="tyre empty" data-fit="${side} ${esc(row.a)}">No record<br>Fit tyre</button>`).join('');
     h+=`<div class="axle"><div class="side lh">${fill(row.LH,'LH')}</div><div class="spine"><span>${esc(row.a)}</span></div><div class="side rh">${fill(row.RH,'RH')}</div></div>`;
@@ -467,7 +472,7 @@ function histHTML(r,pin){
     d+=row('Status',st)+row(isTruck(r[4])?'Came off truck':'Party',r[4])+row('Since',fd(r[6]))+row('KM at removal',r[7]?nf(r[7]):'');
   }
   d+=row('Total known km',tot?nf(tot):'Not known');
-  const acts=pin?(on?`<div class="acts"><button data-act="rem">Remove this tyre</button><button data-act="rot">Change position</button></div>`:`<div class="acts"><button data-act="fit">Fit on a truck</button></div>`):'';
+  const acts=pin?(on?`<div class="acts"><button data-act="odo">Update KM</button><button data-act="rem">Remove this tyre</button><button data-act="rot">Change position</button></div>`:`<div class="acts"><button data-act="fit">Fit on a truck</button></div>`):'';
   let tr='';
   r[11].forEach(e=>{tr+=`<tr><td>${fd(e[0])}</td><td>${esc(KSHORT[e[1]]||'Entry')}${e[6]?'<br><span class="dk">'+esc(e[6])+'</span>':''}</td><td>${esc(e[2]||'')}</td><td>${esc(e[4]||'')}</td><td class="r num">${e[3]?nf(e[3]):''}</td><td class="r num">${e[5]?nf(e[5]):''}</td></tr>`});
   return `<button class="x" aria-label="Close">×</button><div class="dl">${d}</div>${acts}<p class="hl">History</p><div class="hw"><table class="ht"><thead><tr><th>Date</th><th>Entry</th><th>Truck</th><th>Position</th><th class="r">KM</th><th class="r">Ran</th></tr></thead><tbody>${tr}</tbody></table></div>`;
@@ -480,6 +485,7 @@ function showPop(el,pin){
   let x=b.right+10;if(x+w>vw-8)x=b.left-w-10;if(x<8)x=Math.max(8,Math.min(vw-w-8,b.left));
   pop.style.left=x+'px';pop.style.top=Math.max(8,Math.min(vh-hh-8,b.top-10))+'px';
 }
+function fitPop(){const t=parseFloat(pop.style.top)||8;pop.style.top=Math.max(8,Math.min(innerHeight-pop.offsetHeight-8,t))+'px'}
 function hidePop(){pop.classList.remove('on','pinned');document.querySelectorAll('.pin').forEach(e=>e.classList.remove('pin'));pinned=null}
 let lastTouch=0;document.addEventListener('touchstart',()=>{lastTouch=Date.now()},{capture:true,passive:true});
 const byTouch=()=>Date.now()-lastTouch<1500;
@@ -490,6 +496,11 @@ document.addEventListener('click',e=>{
   const ef=e.target.closest('[data-fit]');if(ef){openForm('fit',{truck:state.truck,pos:ef.dataset.fit});return}
   if(e.target.closest('#pop')){
     const a=e.target.closest('[data-act]');
+    if(a&&a.dataset.act==='odo'){const r=BY[pop.dataset.s],k=META.trucks[r[4]];
+      pop.querySelector('.acts').outerHTML=`<div class="odo"><div class="fld"><label for="odo-km">Truck odometer now (km)</label><input id="odo-km" type="number" inputmode="numeric" min="1"><small>${k?'Last entry: '+nf(k[0])+' km on '+fd(k[1]):'No earlier reading for this truck'}</small></div><div class="fld"><label for="odo-fk">KM at fitting</label><input id="odo-fk" type="number" inputmode="numeric" min="1" value="${r[7]||''}"><small>Change only if it is missing or wrong.</small></div><div class="msg" id="odo-msg" role="status"></div><div class="acts"><button data-act="odosave">Save KM</button><button data-act="odocancel" class="ghost">Cancel</button></div></div>`;
+      fitPop();$('#odo-km').focus();return}
+    if(a&&a.dataset.act==='odocancel'){pop.innerHTML=histHTML(BY[pop.dataset.s],true);fitPop();return}
+    if(a&&a.dataset.act==='odosave'){saveOdo(a);return}
     if(a){const r=BY[pop.dataset.s];hidePop();if(a.dataset.act==='fit')openForm('fit',{serial:r[0]});else openForm(a.dataset.act,{truck:r[4],serial:r[0]})}
     else if(e.target.closest('.x'))hidePop();
     return}
@@ -502,6 +513,23 @@ addEventListener('scroll',()=>{if(!pinned)pop.classList.remove('on')},true);
 $('#truckSearch').addEventListener('input',drawList);
 $('#truckSearch').addEventListener('focus',()=>document.querySelector('.rail').classList.add('open'));
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.rail'))document.querySelector('.rail').classList.remove('open')});
+
+async function saveOdo(btn){
+  const r=BY[pop.dataset.s],msg=$('#odo-msg'),km=Math.round(+$('#odo-km').value||0),fk=Math.round(+$('#odo-fk').value||0),err=[],w=[];
+  if(!$('#by').value.trim()||!$('#pin').value)err.push('Enter your name and the entry PIN in the Tyre entry tab first.');
+  if(!km&&fk===(r[7]||0))err.push('Enter the odometer reading in km.');
+  if(km)kmWarn(r[4],km,w);
+  const now=km||(META.trucks[r[4]]||[0])[0];
+  if(fk&&now&&fk>now)err.push('KM at fitting cannot be higher than the truck odometer.');
+  if(fk&&r[7]&&fk!==r[7])w.push(`KM at fitting will change from ${nf(r[7])} to ${nf(fk)}.`);
+  if(err.length){msg.className='msg bad';msg.innerHTML=err.map(esc).join('<br>');fitPop();return}
+  const e={t:'odo',d:today(),tr:r[4],s:r[0]};if(km)e.km=km;if(fk&&fk!==(r[7]||0))e.fk=fk;
+  const sig=JSON.stringify(e);
+  if(w.length&&btn.dataset.ok!==sig){msg.className='msg warn';msg.innerHTML=w.map(esc).join('<br>');btn.dataset.ok=sig;btn.textContent='Save anyway';return}
+  btn.disabled=true;msg.className='msg';msg.textContent='Saving…';
+  try{await saveEntries([e]);pop.innerHTML=histHTML(BY[pop.dataset.s],true);pop.querySelector('.dl').insertAdjacentHTML('afterend','<div class="msg good">KM updated.</div>');fitPop()}
+  catch(x){btn.disabled=false;msg.className='msg bad';msg.textContent='Not saved: '+(x&&x.message?x.message:'the entry log could not be reached')}
+}
 
 /* ---------- entry forms ---------- */
 const F={fit:$('#f-fit'),rem:$('#f-rem'),rot:$('#f-rot'),reg:$('#f-reg')};
@@ -600,11 +628,11 @@ try{$('#by').value=localStorage.getItem('tt.by')||''}catch(e){}
 document.querySelectorAll('select.pos').forEach(s=>{s.innerHTML='<option value="">Choose position</option>'+POSLIST.map(p=>`<option>${p}</option>`).join('')});
 
 /* ---------- entry log ---------- */
-const TLAB={fit:'Fitted',rem:'Removed',rot:'Position changed',reg:'Registered'};
+const TLAB={fit:'Fitted',rem:'Removed',rot:'Position changed',reg:'Registered',odo:'KM updated'};
 function drawLog(){
   const L=ENTRIES.slice().sort((a,b)=>b.at-a.at);
   $('#logBody').innerHTML=L.slice(0,300).map(e=>{
-    const det=e.t==='fit'?`on ${e.tr}, ${e.pos||''}`:e.t==='rem'?`from ${e.tr} to ${e.dest||'Old pit'}${e.why?' ('+e.why+')':''}`:e.t==='rot'?`on ${e.tr} to ${e.pos||''}`:`${e.b||''} ${e.p||''}${e.v?' from '+e.v:''}`;
+    const det=e.t==='fit'?`on ${e.tr}, ${e.pos||''}`:e.t==='rem'?`from ${e.tr} to ${e.dest||'Old pit'}${e.why?' ('+e.why+')':''}`:e.t==='rot'?`on ${e.tr} to ${e.pos||''}`:e.t==='odo'?`truck ${e.tr}${e.fk?', KM at fitting set to '+nf(e.fk):''}`:`${e.b||''} ${e.p||''}${e.v?' from '+e.v:''}`;
     return `<tr class="${e.void?'void':''}"><td>${fd(e.d)}</td><td>${TLAB[e.t]||''}</td><td class="ser">${esc(e.s)}</td><td>${esc(det)}</td><td class="r num">${e.km?nf(e.km):''}</td><td>${esc(e.by||'')}</td><td>${e.void?'Cancelled':`<button class="cancel" data-void="${esc(e.id)}">Cancel entry</button>`}</td></tr>`}).join('')||'<tr><td colspan="7" style="color:var(--muted)">No entries have been made in this app yet.</td></tr>';
 }
 $('#logBody').addEventListener('click',async ev=>{
