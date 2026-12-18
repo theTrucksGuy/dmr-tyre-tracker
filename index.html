@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMR tyre tracker</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="claude:search" content="Fleet tyre tracker for a trucking operation. Pick a truck to see a top-down wheel diagram with each tyre at its recorded position, and hover or tap a tyre to read its running history with dates, odometer readings and kilometres run. A tyre entry tab records fitting, removal, rotation and new tyre registration to a shared log, and other tabs list old pit tyres, new stock, scrap and every serial number.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: workshop job-card. Left rail of trucks, centre top-down wheel plan, history card on hover. */
+:root{--bg:#eef0ed;--surface:#ffffff;--ink:#1a1f1c;--muted:#5d6661;--line:#d5d9d4;--accent:#b85c00;--rubber:#24292b;--rubber-ink:#f1f3f2;--new:#2f8f5b;--old:#c48a00;--chassis:#3b74ad;--remould:#7e5fae;--warn:#b3261e;
+--display:"Barlow Condensed","Arial Narrow",sans-serif;--body:"Barlow","Segoe UI",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#141718;--surface:#1d2123;--ink:#e9ecea;--muted:#9aa39f;--line:#31373a;--accent:#f0a04b;--rubber:#0b0d0e;--rubber-ink:#e9ecea;--new:#58c08a;--old:#e3b23c;--chassis:#74a9de;--remould:#b79be0;--warn:#f2857d}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#141718;--surface:#1d2123;--ink:#e9ecea;--muted:#9aa39f;--line:#31373a;--accent:#f0a04b;--rubber:#0b0d0e;--rubber-ink:#e9ecea;--new:#58c08a;--old:#e3b23c;--chassis:#74a9de;--remould:#b79be0;--warn:#f2857d}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--body)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:16px 20px 0;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line);background:var(--surface)}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px}
+h1{font:700 26px/1 var(--display);letter-spacing:.02em;text-transform:uppercase;margin:0}
+.asof{color:var(--muted);font-size:13px}
+.stats{display:flex;flex-wrap:wrap;gap:4px 22px;font-size:14px;color:var(--muted)}
+.stats b{color:var(--ink);font-weight:600}
+nav{display:flex;gap:2px;overflow-x:auto}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;font:600 16px var(--display);letter-spacing:.04em;text-transform:uppercase;color:var(--muted);cursor:pointer;white-space:nowrap}
+nav button:hover{color:var(--ink)}
+nav button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+</style>
+<header>
+  <div class="top"><h1>DMR tyre tracker</h1><span class="asof">Register history up to 16 Dec 2026, plus entries made in this app</span></div>
+  <div class="stats" id="stats"></div>
+  <nav role="tablist" id="tabs">
+    <button role="tab" data-tab="trucks">Trucks</button>
+    <button role="tab" data-tab="entry">Tyre entry</button>
+    <button role="tab" data-tab="old-pit">Old pit</button>
+    <button role="tab" data-tab="new-tyres">New tyres</button>
+    <button role="tab" data-tab="scrap">Scrap</button>
+    <button role="tab" data-tab="all-tyres">All tyres</button>
+    <button role="tab" data-tab="log">Entry log</button>
+  </nav>
+</header>
+
+<style>
+main{padding:18px 20px 60px}
+.view{display:none}.view.on{display:block}
+.loading{color:var(--muted);padding:30px 0}
+.trucks{display:grid;grid-template-columns:230px minmax(0,1fr);gap:20px;align-items:start}
+.rail{background:var(--surface);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;min-width:0}
+.rail input{border:0;border-bottom:1px solid var(--line);background:none;padding:10px 12px;width:100%}
+.tlist{max-height:70vh;overflow:auto;display:flex;flex-direction:column}
+.tlist button{display:flex;justify-content:space-between;gap:8px;background:none;border:0;border-bottom:1px solid var(--line);padding:7px 12px;cursor:pointer;text-align:left}
+.tlist button:hover{background:var(--bg)}
+.tlist button[aria-current="true"]{background:var(--rubber);color:var(--rubber-ink)}
+.tlist .plate{font:600 17px var(--display);letter-spacing:.05em}
+.tlist .cnt{font-size:12px;opacity:.75;align-self:center}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:18px;min-width:0}
+.thead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin-bottom:4px}
+.thead h2{font:700 34px/1 var(--display);letter-spacing:.06em;margin:0}
+.thead .meta{color:var(--muted);font-size:14px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.hint{font-size:13px;color:var(--muted);margin:0 0 14px}
+.plan{display:flex;flex-direction:column;gap:14px;max-width:760px;margin:0 auto;padding:8px 0 4px}
+.cab{align-self:center;width:150px;height:34px;border:2px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0;display:flex;align-items:center;justify-content:center;font:600 13px var(--display);letter-spacing:.12em;color:var(--muted);text-transform:uppercase;margin-bottom:-8px}
+.axle{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);align-items:center}
+.side{display:flex;gap:8px;flex-wrap:wrap}
+.side.lh{justify-content:flex-end}
+.spine{position:relative;text-align:center;font:600 13px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:0 4px}
+.spine::before{content:"";position:absolute;left:0;right:0;top:50%;height:4px;background:var(--line);z-index:0}
+.spine span{position:relative;background:var(--surface);padding:0 6px;z-index:1}
+.tyre{width:104px;min-height:74px;border:0;border-radius:9px;background:var(--rubber);background-image:repeating-linear-gradient(90deg,transparent 0 9px,rgba(255,255,255,.07) 9px 11px);color:var(--rubber-ink);cursor:pointer;padding:7px 8px 7px 12px;text-align:left;position:relative;display:flex;flex-direction:column;justify-content:center;gap:1px}
+.tyre::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;border-radius:9px 0 0 9px;background:var(--src,var(--muted))}
+.tyre:hover,.tyre.pin{box-shadow:0 0 0 3px var(--accent)}
+.tyre .b{font:600 15px/1.1 var(--display);letter-spacing:.05em;text-transform:uppercase}
+.tyre .s{font:400 10.5px/1.25 var(--mono);word-break:break-all;opacity:.9}
+.tyre .k{font-size:11px;opacity:.75}
+.tyre.empty{background:none;border:2px dashed var(--line);color:var(--muted);cursor:pointer;align-items:center;font-size:12px;padding:6px;text-align:center}
+.tyre.empty::before{display:none}
+.sub{margin-top:22px}
+.sub h3{font:600 17px var(--display);letter-spacing:.05em;text-transform:uppercase;margin:0 0 2px}
+.sub p{margin:0 0 10px;font-size:13px;color:var(--muted);max-width:65ch}
+.loose{display:flex;flex-wrap:wrap;gap:8px}
+.doubt .tyre{opacity:.62}
+@media (max-width:760px){.trucks{grid-template-columns:1fr}.tlist{max-height:190px}.tyre{width:84px}.axle{grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr)}.spine{font-size:11px}}
+</style>
+<main>
+  <section class="view on" id="v-trucks">
+    <div class="trucks">
+      <div class="rail">
+        <input id="truckSearch" type="search" placeholder="Find truck, e.g. BC8411" aria-label="Find truck">
+        <div class="tlist" id="tlist"></div>
+      </div>
+      <div class="card" id="truckCard"><div class="loading">Loading tyre records…</div></div>
+    </div>
+  </section>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:12px}
+.bar input[type=search]{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-width:240px;flex:1;max-width:360px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;cursor:pointer}
+.chips button[aria-pressed="true"]{background:var(--rubber);color:var(--rubber-ink);border-color:var(--rubber)}
+.count{color:var(--muted);font-size:14px}
+.note{font-size:13px;color:var(--muted);max-width:75ch;margin:0 0 12px}
+.tw{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font:600 13px var(--display);letter-spacing:.07em;text-transform:uppercase;text-align:left;color:var(--muted);padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tbody tr{cursor:pointer}
+tbody tr:hover,tbody tr.pin{background:var(--bg)}
+td.ser{font:400 13px var(--mono)}
+td.r,th.r{text-align:right}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;border:1px solid var(--line)}
+.pill.old{color:var(--warn);border-color:currentColor}
+.more{margin-top:12px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 16px;cursor:pointer}
+</style>
+
+<style>
+#dbnote{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:4px;padding:8px 12px;margin:0 0 14px;font-size:14px}
+.entry{max-width:760px;display:flex;flex-direction:column;gap:14px}
+.entry form{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+.entry form[hidden]{display:none}
+.fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fld[hidden]{display:none}
+.fld.wide{grid-column:1/-1}
+.fld label,.byrow label{font:600 13px var(--display);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.fld input,.fld select,.fld textarea,.byrow input{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:9px 10px;width:100%;font-size:15px}
+.fld textarea{min-height:120px;font-family:var(--mono);font-size:13px}
+.fld small{color:var(--muted);font-size:12.5px}
+.byrow{display:flex;flex-direction:column;gap:4px;width:240px;max-width:100%}.idrow{display:flex;gap:14px;flex-wrap:wrap}
+#pinsetup,#pinchange{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px;font-size:14px}#pinsetup{border-left:4px solid var(--accent)}#pinsetup[hidden]{display:none}#pinchange summary{cursor:pointer;color:var(--muted)}
+.pinline{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.pinline input{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:8px 10px;width:170px}.pinline button{background:var(--rubber);color:var(--rubber-ink);border:0;border-radius:5px;padding:8px 14px;cursor:pointer}
+.savebtn{grid-column:1/-1;justify-self:start;background:var(--accent);color:#fff;border:0;border-radius:5px;padding:10px 22px;font:600 17px var(--display);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.savebtn:disabled{opacity:.5;cursor:not-allowed}
+.msg{grid-column:1/-1;font-size:14px;min-height:1.2em}.msg.bad{color:var(--warn)}.msg.warn{color:var(--accent)}.msg.good{color:var(--new)}
+tr.void td{text-decoration:line-through;color:var(--muted)}tr.void td:last-child{text-decoration:none}
+.cancel{background:none;border:1px solid var(--line);border-radius:5px;padding:3px 10px;cursor:pointer;font-size:13px}
+#v-log tbody tr{cursor:default}
+@media (max-width:560px){.entry form{grid-template-columns:1fr}}
+</style>
+  <section class="view" id="v-entry">
+    <div class="entry">
+      <div id="dbnote"></div>
+      <div class="idrow"><div class="byrow"><label for="by">Entered by</label><input id="by" type="text" autocomplete="name" placeholder="Your name"></div>
+      <div class="byrow"><label for="pin">Entry PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Team PIN"></div></div>
+      <div id="pinsetup" hidden><b>No entry PIN has been set yet.</b> Choose the PIN your team will use to save entries (4 to 20 characters).<div class="pinline"><input id="newpin" type="password" autocomplete="off" aria-label="New PIN" placeholder="New PIN"><button type="button" id="setpin">Set PIN</button></div><div class="msg" id="pinmsg" role="status"></div></div>
+      <details id="pinchange"><summary>Change the entry PIN</summary><div class="pinline"><input id="oldpin2" type="password" autocomplete="off" aria-label="Current PIN" placeholder="Current PIN"><input id="newpin2" type="password" autocomplete="off" aria-label="New PIN" placeholder="New PIN"><button type="button" id="chgpin">Change PIN</button></div><div class="msg" id="pinmsg2" role="status"></div></details>
+      <div class="chips" id="modes"><button type="button" data-m="fit">Fit tyre</button><button type="button" data-m="rem">Remove tyre</button><button type="button" data-m="rot">Rotate</button><button type="button" data-m="reg">Register new tyres</button></div>
+      <datalist id="dl-trucks"></datalist><datalist id="dl-stock"></datalist>
+
+      <form id="f-fit" novalidate>
+        <div class="fld"><label for="fit-truck">Truck</label><input id="fit-truck" list="dl-trucks" placeholder="BC8411" autocapitalize="characters"></div>
+        <div class="fld"><label for="fit-km">Odometer (km)</label><input id="fit-km" type="number" inputmode="numeric" min="1"></div>
+        <div class="fld"><label for="fit-serial">Tyre serial number</label><input id="fit-serial" list="dl-stock" autocapitalize="characters"><small id="fit-info"></small></div>
+        <div class="fld"><label for="fit-pos">Position</label><select id="fit-pos" class="pos"></select></div>
+        <div class="fld" id="fit-newrow" hidden><label for="fit-brand">Brand (new serial)</label><select id="fit-brand"><option value="">Choose brand</option><option>MRF</option><option>CEAT</option><option>JK</option><option>Apollo</option><option>Bridgestone</option><option>Michelin</option><option>Continental</option><option>Other</option></select><input id="fit-pattern" placeholder="Pattern, e.g. S3C8" aria-label="Pattern"></div>
+        <div class="fld"><label for="fit-off">Tyre coming off</label><select id="fit-off"></select></div>
+        <div class="fld"><label for="fit-offdest">Removed tyre goes to</label><select id="fit-offdest"><option>Old pit</option><option>Scrap</option><option>Remoulder</option><option>Claim</option></select></div>
+        <div class="fld"><label for="fit-date">Date</label><input id="fit-date" type="date"></div>
+        <div class="msg" id="fit-msg" role="status"></div>
+        <button class="savebtn" id="fit-save" data-label="Save fitting">Save fitting</button>
+      </form>
+
+      <form id="f-rem" novalidate hidden>
+        <div class="fld"><label for="rem-truck">Truck</label><input id="rem-truck" list="dl-trucks" placeholder="BC8411" autocapitalize="characters"></div>
+        <div class="fld"><label for="rem-km">Odometer (km)</label><input id="rem-km" type="number" inputmode="numeric" min="1"></div>
+        <div class="fld wide"><label for="rem-serial">Tyre to remove</label><select id="rem-serial"></select></div>
+        <div class="fld"><label for="rem-dest">Goes to</label><select id="rem-dest"><option>Old pit</option><option>Scrap</option><option>Remoulder</option><option>Claim</option></select></div>
+        <div class="fld"><label for="rem-why">Reason</label><select id="rem-why"><option>Worn out</option><option>Burst or cut</option><option>Puncture damage</option><option>Moved to another truck</option><option>Other</option></select></div>
+        <div class="fld"><label for="rem-date">Date</label><input id="rem-date" type="date"></div>
+        <div class="msg" id="rem-msg" role="status"></div>
+        <button class="savebtn" id="rem-save" data-label="Save removal">Save removal</button>
+      </form>
+
+      <form id="f-rot" novalidate hidden>
+        <div class="fld"><label for="rot-truck">Truck</label><input id="rot-truck" list="dl-trucks" placeholder="BC8411" autocapitalize="characters"></div>
+        <div class="fld"><label for="rot-km">Odometer (km)</label><input id="rot-km" type="number" inputmode="numeric" min="1"></div>
+        <div class="fld wide"><label for="rot-serial">Tyre to move</label><select id="rot-serial"></select></div>
+        <div class="fld"><label for="rot-pos">New position</label><select id="rot-pos" class="pos"></select></div>
+        <div class="fld"><label for="rot-swap">Swap with (optional)</label><select id="rot-swap"></select><small>The second tyre takes the first tyre's old position.</small></div>
+        <div class="fld"><label for="rot-date">Date</label><input id="rot-date" type="date"></div>
+        <div class="msg" id="rot-msg" role="status"></div>
+        <button class="savebtn" id="rot-save" data-label="Save rotation">Save rotation</button>
+      </form>
+
+      <form id="f-reg" novalidate hidden>
+        <div class="fld"><label for="reg-brand">Brand</label><select id="reg-brand"><option value="">Choose brand</option><option>MRF</option><option>CEAT</option><option>JK</option><option>Apollo</option><option>Bridgestone</option><option>Michelin</option><option>Continental</option><option>Other</option></select></div>
+        <div class="fld"><label for="reg-pattern">Pattern</label><input id="reg-pattern" placeholder="S3C8, X5-D, JUH5"></div>
+        <div class="fld"><label for="reg-vendor">Received from</label><input id="reg-vendor" placeholder="Dealer name"></div>
+        <div class="fld"><label for="reg-date">Date received</label><input id="reg-date" type="date"></div>
+        <div class="fld wide"><label for="reg-serials">Serial numbers, one per line</label><textarea id="reg-serials" autocapitalize="characters" spellcheck="false"></textarea></div>
+        <div class="msg" id="reg-msg" role="status"></div>
+        <button class="savebtn" id="reg-save" data-label="Register tyres">Register tyres</button>
+      </form>
+    </div>
+  </section>
+  <section class="view" id="v-log">
+    <p class="note">Every entry made in this app, newest first. Cancelling an entry keeps it in the log, struck through, and takes its effect off the tyre.</p>
+    <div class="tw"><table><thead><tr><th>Date</th><th>Entry</th><th>Tyre serial</th><th>Details</th><th class="r">Odometer</th><th>Entered by</th><th></th></tr></thead><tbody id="logBody"></tbody></table></div>
+  </section>
+  <section class="view" id="v-old-pit"></section>
+  <section class="view" id="v-new-tyres"></section>
+  <section class="view" id="v-scrap"></section>
+  <section class="view" id="v-all-tyres"></section>
+</main>
+
+<style>
+#pop{position:fixed;z-index:20;width:340px;max-width:calc(100vw - 24px);max-height:min(520px,calc(100vh - 24px));overflow:auto;background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.28);padding:14px 16px;display:none;font-size:13.5px}
+#pop.on{display:block}
+#pop h4{margin:0;font:400 15px var(--mono);word-break:break-all}
+#pop .bp{font:600 15px var(--display);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+#pop .now{margin:8px 0 10px;padding:8px 10px;background:var(--bg);border-radius:4px}
+#pop .now b{font-weight:600}
+#pop .hl{font:600 13px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+#pop ol{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:9px}
+#pop li{position:relative}
+#pop li::before{content:"";position:absolute;left:-19px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--dot,var(--muted))}
+#pop .d{color:var(--muted);font-size:12px}
+#pop .ran{color:var(--accent);font-weight:600}
+#pop .tot{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+#pop .acts{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}#pop .acts button{background:var(--rubber);color:var(--rubber-ink);border:0;border-radius:5px;padding:6px 12px;cursor:pointer;font-weight:500}
+#pop .x{position:absolute;right:8px;top:6px;background:none;border:0;font-size:20px;line-height:1;cursor:pointer;color:var(--muted);display:none}
+#pop.pinned .x{display:block}
+@media (max-width:760px){#pop{left:12px!important;right:12px;top:auto!important;bottom:12px;width:auto;max-height:60vh}}
+</style>
+<div id="pop" role="dialog" aria-label="Tyre history"></div>
+
+<script>
+const KIND=['Fitted new','Fitted from old pit','Fitted (came with vehicle)','Fitted remould','Fitted after repair','Removed to old pit','Removed to scrap','Received in new stock','Received as chassis tyre','Received in remould stock','Back from remoulder','Sent to remoulder','Received for repair','Sent for claim','Claim received','Scrap sold','Position changed'];
+const SRCVAR={'New':'--new','Old pit':'--old','Chassis (came with vehicle)':'--chassis','Remould':'--remould','Repaired':'--remould'};
+const AXLES=['Front 1','Front 2','Front','Lifter','Dummy','Dummy 1','Dummy 2','Crown','Stepney'];
+const POSLIST=[];['Front 1','Front 2','Lifter','Dummy','Dummy 1','Dummy 2','Crown'].forEach(a=>{POSLIST.push('LH '+a,'RH '+a)});
+const DEST={'Old pit':[5,'Old pit'],'Scrap':[6,'Scrap'],'Remoulder':[11,'At remoulder'],'Claim':[13,'Sent for claim']};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=n=>Number(n).toLocaleString('en-IN');
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fd=d=>d?`${+d.slice(8)} ${MON[+d.slice(5,7)-1]} ${d.slice(0,4)}`:'No date';
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const isTruck=s=>/^[A-Z]{1,2}\d{4}$/.test(s||'');
+let BASE=null,BASEMETA=null,T=[],META={status:[],trucks:{},asOf:'2026-12-16'},BY={},TRUCKS={},ENTRIES=[],canWrite=false,dbState='wait';
+let state={tab:'trucks',truck:''};
+try{state.truck=localStorage.getItem('tt.truck')||''}catch(e){}
+const age=d=>{if(!d)return 9;const n=(new Date(today())-new Date(d))/864e5;return n<=365?0:n<=730?1:2};
+const AGE=['Last 12 months','1 to 2 years ago','Over 2 years ago'];
+const sinceOf=r=>{if(r[3]>1||!r[7])return 0;const k=META.trucks[r[4]];if(!k)return 0;const d=k[0]-r[7];return d>=0&&d<400000?d:0};
+const stIdx=n=>META.status.indexOf(n);
+
+/* ---------- load base snapshot, then live entries ---------- */
+Promise.all([fetch('tyres.json').then(r=>r.json()),fetch('meta.json').then(r=>r.json())]).then(([t,m])=>{
+  BASE=t;BASEMETA=m;rebuild();tables();route();connect();
+}).catch(()=>{$('#truckCard').innerHTML='<div class="loading">Could not load the tyre records. Reload the page to try again.</div>'});
+
+function rebuild(){
+  T=BASE.map(r=>{const c=r.slice();c[11]=r[11].slice();return c});
+  META={status:BASEMETA.status.slice(),trucks:Object.assign({},BASEMETA.trucks),asOf:BASEMETA.asOf};
+  BY={};T.forEach(r=>BY[r[0]]=r);
+  ENTRIES.slice().sort((a,b)=>a.at-b.at).forEach(e=>{if(!e.void)applyEntry(e)});
+  TRUCKS={};T.forEach(r=>{if(r[3]<=1)(TRUCKS[r[4]]=TRUCKS[r[4]]||[]).push(r)});
+  const ok=T.filter(r=>r[3]===0).length,nt=Object.keys(TRUCKS).length;
+  const op=T.filter(r=>r[3]===2&&age(r[6])===0).length,np=T.filter(r=>r[3]===4&&age(r[6])===0).length;
+  $('#stats').innerHTML=`<span><b class="num">${nf(ok)}</b> tyres on <b class="num">${nt}</b> trucks</span><span><b class="num">${nf(op)}</b> in old pit (entered in last 12 months)</span><span><b class="num">${nf(np)}</b> in new stock (last 12 months)</span><span><b class="num">${nf(ENTRIES.filter(e=>!e.void).length)}</b> entries made in this app</span>`;
+  if(!TRUCKS[state.truck]){let best='',bn=-1;for(const k in TRUCKS){const n=TRUCKS[k].filter(r=>r[3]===0&&r[5]).length;if(n>bn){bn=n;best=k}}state.truck=best}
+  drawList();drawTruck();
+  for(const id in VIEWS)if(VIEWS[id].ready){VIEWS[id].rows=T.filter(VIEWS[id].f).sort((a,b)=>(b[6]||'').localeCompare(a[6]||''));drawTable(id)}
+  drawLog();fillLists();
+}
+function applyEntry(e){
+  const km=+e.km||0;let r=BY[e.s];
+  if(e.t==='reg'){if(r)return;r=[e.s,e.b||'',e.p||'',4,e.v||'','',e.d,0,'',0,0,[[e.d,7,e.v||'',0,'',0]]];T.push(r);BY[e.s]=r;return}
+  if(!r){if(e.t!=='fit')return;r=[e.s,e.b||'',e.p||'',4,'','',e.d,0,'',0,0,[]];T.push(r);BY[e.s]=r}
+  if(km&&e.tr)META.trucks[e.tr]=[km,e.d];
+  if(e.t==='fit'){
+    const st=META.status[r[3]];const src=st==='New pit'?'New':st==='Remould stock'?'Remould':'Old pit';
+    r[11].push([e.d,src==='New'?0:src==='Remould'?3:1,e.tr,km,e.pos||'',0]);
+    r[3]=0;r[4]=e.tr;r[5]=e.pos||'';r[6]=e.d;r[7]=km;r[8]=src;
+  }else if(e.t==='rem'){
+    const D=DEST[e.dest]||DEST['Old pit'];let ran=0;
+    if(r[3]<=1&&r[4]===e.tr&&r[7]&&km){const d=km-r[7];if(d>0&&d<400000)ran=d}
+    r[11].push([e.d,D[0],e.tr,km,'',ran,e.why||'']);r[9]+=ran;
+    r[3]=stIdx(D[1]);r[4]=e.tr;r[5]='';r[6]=e.d;r[7]=km;
+  }else if(e.t==='rot'){
+    r[11].push([e.d,16,e.tr,km,e.pos||'',0]);r[5]=e.pos||'';if(r[3]===1)r[3]=0;
+  }
+}
+
+/* ---------- shared store (Supabase) ---------- */
+const SB='https://hyeowoulrgdprhnebclo.supabase.co',KEY='sb_publishable_M5N3_yPSXkw7LTBsKhiaEw_jDLzYC8o';
+const HD={apikey:KEY,Authorization:'Bearer '+KEY,'Content-Type':'application/json'};
+let EMAP={},lastUp='',pinSet=true,pulling=false;
+async function rpc(fn,args){const r=await fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:HD,body:JSON.stringify(args||{})});const j=await r.json().catch(()=>null);if(!r.ok)throw new Error((j&&j.message)||'The server refused the request.');return j}
+async function pull(){
+  if(pulling)return false;pulling=true;let changed=false;
+  try{const since=lastUp;let off=0;
+    for(;;){let q='/rest/v1/tyre_entries?select=id,created_at,updated_at,entry,void&order=updated_at.asc,id.asc&limit=1000&offset='+off;if(since)q+='&updated_at=gt.'+encodeURIComponent(since);
+      const r=await fetch(SB+q,{headers:HD});if(!r.ok)throw new Error('load failed');const L=await r.json();
+      L.forEach(x=>{EMAP[x.id]=x;changed=true;if(x.updated_at>lastUp)lastUp=x.updated_at});if(L.length<1000)break;off+=1000}
+    if(changed)ENTRIES=Object.values(EMAP).filter(x=>x.entry&&x.entry.t&&x.entry.s).map(x=>Object.assign({},x.entry,{id:x.id,void:x.void,at:+x.entry.at||Date.parse(x.created_at)}));
+  }finally{pulling=false}
+  return changed}
+async function connect(){
+  try{await pull();dbState='ok';canWrite=true;try{pinSet=await rpc('tyre_pin_is_set')}catch(_){}}catch(e){dbState='none'}
+  drawBanner();rebuild();
+  setInterval(async()=>{if(document.hidden)return;try{const c=await pull();if(dbState!=='ok'){dbState='ok';drawBanner()}if(c)rebuild()}catch(e){if(dbState==='ok'){dbState='slow';drawBanner()}}},20000);
+}
+function drawBanner(){
+  const b=$('#dbnote');
+  const msg={wait:'Connecting to the entry log…',slow:'The entry log cannot be reached right now. Entries shown may be out of date.',none:'The entry log cannot be reached. Check the internet connection and reload the page.',ok:''}[dbState];
+  b.textContent=msg;b.style.display=msg?'':'none';
+  document.querySelectorAll('.savebtn').forEach(x=>x.disabled=dbState!=='ok');
+  $('#pinsetup').hidden=pinSet;$('#pinchange').hidden=!pinSet;
+}
+async function saveEntries(list){
+  if(dbState!=='ok')throw new Error('The entry log is not connected.');
+  const pin=$('#pin').value;if(!pin)throw new Error('Enter the entry PIN.');
+  const now=Date.now(),by=$('#by').value.trim();
+  await rpc('tyre_add_entries',{pin,entries:list.map((x,i)=>Object.assign({by,at:now+i},x))});
+  try{localStorage.setItem('tt.by',by);localStorage.setItem('tt.pin',pin)}catch(_){}
+  await pull();rebuild();
+}
+$('#setpin').addEventListener('click',async()=>{const m=$('#pinmsg'),p=$('#newpin').value;try{await rpc('tyre_set_pin',{new_pin:p});pinSet=true;$('#pin').value=p;try{localStorage.setItem('tt.pin',p)}catch(_){}drawBanner()}catch(e){m.className='msg bad';m.textContent=e.message}});
+$('#chgpin').addEventListener('click',async()=>{const m=$('#pinmsg2'),p=$('#newpin2').value;try{await rpc('tyre_set_pin',{new_pin:p,old_pin:$('#oldpin2').value});$('#pin').value=p;$('#oldpin2').value=$('#newpin2').value='';try{localStorage.setItem('tt.pin',p)}catch(_){}m.className='msg good';m.textContent='PIN changed. Give the new PIN to your team.'}catch(e){m.className='msg bad';m.textContent=e.message}});
+try{$('#pin').value=localStorage.getItem('tt.pin')||''}catch(e){}
+
+/* ---------- trucks view ---------- */
+function drawList(){
+  const q=$('#truckSearch').value.trim().toUpperCase().replace(/\s/g,'');
+  const keys=Object.keys(TRUCKS).filter(k=>!q||k.includes(q)).sort();
+  $('#tlist').innerHTML=keys.map(k=>`<button data-truck="${esc(k)}" aria-current="${k===state.truck}"><span class="plate">${esc(k)}</span><span class="cnt num">${TRUCKS[k].filter(r=>r[3]===0).length} tyres</span></button>`).join('')||'<div class="loading" style="padding:12px">No truck matches.</div>';
+}
+function tile(r,extra){
+  const v=SRCVAR[r[8]]||'--muted',s=sinceOf(r);
+  const k=s?`${nf(s)} km here`:(r[6]?fd(r[6]):'');
+  return `<button class="tyre" data-s="${esc(r[0])}" style="--src:var(${v})"><span class="b">${esc(r[1]||'Brand ?')}</span><span class="s">${esc(r[0])}</span><span class="k">${esc(extra||k)}</span></button>`;
+}
+function drawTruck(){
+  const k=state.truck,L=TRUCKS[k]||[];
+  const ok=L.filter(r=>r[3]===0),doubt=L.filter(r=>r[3]===1);
+  const placed={},loose=[];
+  ok.forEach(r=>{const m=/^(LH|RH) (.+)$/.exec(r[5]||'');if(m&&AXLES.includes(m[2])){(placed[m[2]+'|'+m[1]]=placed[m[2]+'|'+m[1]]||[]).push(r)}else loose.push(r)});
+  const km=META.trucks[k];
+  let h=`<div class="thead"><h2>${esc(k)}</h2><span class="meta">${ok.length} tyres on record${km?` · last odometer entry <span class="num">${nf(km[0])}</span> km on ${fd(km[1])}`:''}</span></div>
+  <div class="legend"><span><i style="background:var(--new)"></i>Fitted new</span><span><i style="background:var(--old)"></i>From old pit</span><span><i style="background:var(--chassis)"></i>Came with vehicle</span><span><i style="background:var(--remould)"></i>Remould or repaired</span></div>
+  <p class="hint">Hover over a tyre to see its running history. Click a tyre to remove it or change its position. Click an empty slot to fit a tyre there.</p><div class="plan"><div class="cab">Cabin</div>`;
+  const base=['Front 1','Dummy','Crown'];
+  AXLES.forEach(a=>{
+    const l=placed[a+'|LH']||[],r=placed[a+'|RH']||[];
+    if(!l.length&&!r.length&&!base.includes(a))return;
+    if(a==='Dummy'&&!l.length&&!r.length&&(placed['Dummy 1|LH']||placed['Dummy 1|RH']||placed['Dummy 2|LH']||placed['Dummy 2|RH']))return;
+    const cap=a.startsWith('Front')?1:(a==='Crown'||a.startsWith('Dummy')?2:0);
+    const fill=(arr,side)=>arr.map(x=>tile(x)).join('')+Array(Math.max(0,cap-arr.length)).fill(`<button class="tyre empty" data-fit="${side} ${esc(a)}">No record<br>Fit tyre</button>`).join('');
+    h+=`<div class="axle"><div class="side lh">${fill(l,'LH')}</div><div class="spine"><span>${esc(a)}</span></div><div class="side rh">${fill(r,'RH')}</div></div>`;
+  });
+  h+='</div>';
+  if(loose.length)h+=`<div class="sub"><h3>On this truck, position not recorded (${loose.length})</h3><p>Fitted before positions were written in the register. Click a tyre and choose Change position to place it.</p><div class="loose">${loose.map(x=>tile(x)).join('')}</div></div>`;
+  if(doubt.length)h+=`<div class="sub doubt"><h3>Doubtful (${doubt.length})</h3><p>A newer tyre is recorded at the same position and no removal was entered for these, so they have probably already come off. Click one and choose Remove to record where it went.</p><div class="loose">${doubt.map(x=>tile(x,x[5]||'Position ?')).join('')}</div></div>`;
+  $('#truckCard').innerHTML=h;
+  document.querySelectorAll('#tlist button').forEach(b=>b.setAttribute('aria-current',b.dataset.truck===k));
+}
+
+/* ---------- history card ---------- */
+function histHTML(r,pin){
+  const st=META.status[r[3]]||'';let now='';const s=sinceOf(r);
+  if(r[3]<=1)now=`<b>On truck ${esc(r[4])}</b>${r[5]?', '+esc(r[5]):''}${r[3]===1?' (doubtful)':''}<br>Fitted ${fd(r[6])}${r[7]?' at '+nf(r[7])+' km':''}${s?`<br><span class="ran">About ${nf(s)} km on this truck so far</span>`:''}`;
+  else now=`<b>${esc(st)}</b>${r[4]?' · '+esc(r[4]):''}<br>Since ${fd(r[6])}`;
+  let li='';
+  r[11].forEach(e=>{
+    const fit=e[1]<=4,dot=fit?'var(--new)':(e[1]===6?'var(--warn)':e[1]===5?'var(--old)':'var(--muted)');
+    let t=KIND[e[1]]||'Entry';
+    if(e[1]===16)t='Position changed to '+(e[4]||'?')+' on '+e[2];
+    else{if(isTruck(e[2]))t+=(fit?' on ':' from ')+e[2];else if(e[2])t+=' ('+e[2]+')';if(e[4])t+=', '+e[4]}
+    li+=`<li style="--dot:${dot}"><div class="d">${fd(e[0])}${e[3]?' · '+nf(e[3])+' km':''}</div><div>${esc(t)}</div>${e[6]?`<div class="d">Reason: ${esc(e[6])}</div>`:''}${e[5]?`<div class="ran">Ran ${nf(e[5])} km in this fitment</div>`:''}</li>`;
+  });
+  const tot=r[9]+s;
+  const acts=pin?(r[3]<=1?`<div class="acts"><button data-act="rem">Remove this tyre</button><button data-act="rot">Change position</button></div>`:`<div class="acts"><button data-act="fit">Fit on a truck</button></div>`):'';
+  return `<button class="x" aria-label="Close">×</button><h4>${esc(r[0])}</h4><div class="bp">${esc([r[1],r[2]].filter(Boolean).join(' · ')||'Brand not recorded')}</div><div class="now">${now}</div>${acts}<p class="hl">Running history</p><ol>${li}</ol><div class="tot">${tot?`<b>Known running: ${nf(tot)} km</b>`:'Running km cannot be worked out: an odometer reading is missing at fitting or removal.'}</div>`;
+}
+const pop=$('#pop');let pinned=null;
+function showPop(el,pin){
+  const r=BY[el.dataset.s];if(!r)return;
+  pop.innerHTML=histHTML(r,pin);pop.dataset.s=r[0];pop.classList.add('on');pop.classList.toggle('pinned',!!pin);
+  const b=el.getBoundingClientRect(),w=pop.offsetWidth,hh=pop.offsetHeight,vw=innerWidth,vh=innerHeight;
+  let x=b.right+10;if(x+w>vw-8)x=b.left-w-10;if(x<8)x=Math.max(8,Math.min(vw-w-8,b.left));
+  pop.style.left=x+'px';pop.style.top=Math.max(8,Math.min(vh-hh-8,b.top-10))+'px';
+}
+function hidePop(){pop.classList.remove('on','pinned');document.querySelectorAll('.pin').forEach(e=>e.classList.remove('pin'));pinned=null}
+document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-s]');if(el&&!pinned&&!el.closest('#pop'))showPop(el)});
+document.addEventListener('mouseout',e=>{const el=e.target.closest('[data-s]');if(el&&!pinned&&!el.contains(e.relatedTarget))pop.classList.remove('on')});
+document.addEventListener('click',e=>{
+  const tb=e.target.closest('[data-truck]');if(tb){state.truck=tb.dataset.truck;try{localStorage.setItem('tt.truck',state.truck)}catch(_){}hidePop();drawTruck();return}
+  const ef=e.target.closest('[data-fit]');if(ef){openForm('fit',{truck:state.truck,pos:ef.dataset.fit});return}
+  if(e.target.closest('#pop')){
+    const a=e.target.closest('[data-act]');
+    if(a){const r=BY[pop.dataset.s];hidePop();if(a.dataset.act==='fit')openForm('fit',{serial:r[0]});else openForm(a.dataset.act,{truck:r[4],serial:r[0]})}
+    else if(e.target.closest('.x'))hidePop();
+    return}
+  const el=e.target.closest('[data-s]');
+  if(el){if(pinned===el){hidePop();return}hidePop();pinned=el;el.classList.add('pin');showPop(el,true);return}
+  if(pinned)hidePop();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hidePop()});
+addEventListener('scroll',()=>{if(!pinned)pop.classList.remove('on')},true);
+$('#truckSearch').addEventListener('input',drawList);
+
+/* ---------- entry forms ---------- */
+const F={fit:$('#f-fit'),rem:$('#f-rem'),rot:$('#f-rot'),reg:$('#f-reg')};
+const normTruck=v=>v.toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/^CG\d\d/,'');
+const normSerial=v=>v.toUpperCase().replace(/[^A-Z0-9=]/g,'');
+function setMode(m){document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));for(const k in F)F[k].hidden=k!==m}
+$('#modes').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.m)});
+function openForm(m,p){
+  location.hash='entry';setMode(m);
+  if(p.truck){$('#'+m+'-truck').value=p.truck}
+  if(m==='fit'){if(p.pos)$('#fit-pos').value=p.pos;if(p.serial)$('#fit-serial').value=p.serial;fitOff()}
+  if(m==='rem'){truckTyres('rem-truck','rem-serial');if(p.serial)$('#rem-serial').value=p.serial}
+  if(m==='rot'){truckTyres('rot-truck','rot-serial');truckTyres('rot-truck','rot-swap',true);if(p.serial)$('#rot-serial').value=p.serial}
+  const kmf=$('#'+m+'-km');if(kmf)kmf.focus();
+}
+function fillLists(){
+  if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#v-entry'))return;
+  $('#dl-trucks').innerHTML=Object.keys(TRUCKS).sort().map(k=>`<option value="${esc(k)}">`).join('');
+  const stock=T.filter(r=>r[3]===4||r[3]===2||META.status[r[3]]==='Remould stock').sort((a,b)=>(b[6]||'').localeCompare(a[6]||'')).slice(0,1500);
+  $('#dl-stock').innerHTML=stock.map(r=>`<option value="${esc(r[0])}">${esc(META.status[r[3]]+' · '+(r[1]||''))}</option>`).join('');
+  truckTyres('rem-truck','rem-serial');truckTyres('rot-truck','rot-serial');truckTyres('rot-truck','rot-swap',true);fitOff();
+}
+const tyLabel=r=>`${r[5]||'Position ?'} · ${r[0]} · ${r[1]||''}${r[3]===1?' (doubtful)':''}`;
+function truckTyres(tid,sid,blank){
+  const t=normTruck($('#'+tid).value),sel=$('#'+sid),cur=sel.value;
+  const L=(TRUCKS[t]||[]).slice().sort((a,b)=>(a[5]||'~').localeCompare(b[5]||'~'));
+  sel.innerHTML=(blank?'<option value="">No swap</option>':'<option value="">Choose tyre</option>')+L.map(r=>`<option value="${esc(r[0])}">${esc(tyLabel(r))}</option>`).join('');
+  if(L.some(r=>r[0]===cur))sel.value=cur;
+}
+function fitOff(){
+  const t=normTruck($('#fit-truck').value),p=$('#fit-pos').value,sel=$('#fit-off'),cur=sel.value;
+  const L=(TRUCKS[t]||[]).slice().sort((a,b)=>((b[5]===p)-(a[5]===p))||(a[5]||'~').localeCompare(b[5]||'~'));
+  sel.innerHTML='<option value="">No tyre coming off</option>'+L.map(r=>`<option value="${esc(r[0])}">${esc(tyLabel(r))}</option>`).join('');
+  if(L.some(r=>r[0]===cur))sel.value=cur;
+  const s=normSerial($('#fit-serial').value),r=BY[s];
+  $('#fit-newrow').hidden=!s||!!r;
+  $('#fit-info').textContent=!s?'':r?`${r[1]||'Brand ?'} ${r[2]||''} · now: ${META.status[r[3]]}${r[3]<=1?' '+r[4]:''}`:'Not registered yet. Give the brand and it will be registered and fitted.';
+}
+['fit-truck','fit-pos','fit-serial'].forEach(id=>$('#'+id).addEventListener('input',fitOff));
+$('#rem-truck').addEventListener('input',()=>truckTyres('rem-truck','rem-serial'));
+$('#rot-truck').addEventListener('input',()=>{truckTyres('rot-truck','rot-serial');truckTyres('rot-truck','rot-swap',true)});
+function kmWarn(t,km,w){const k=META.trucks[t];if(!k)return;if(km<k[0])w.push(`Odometer ${nf(km)} is lower than this truck's last entry (${nf(k[0])} km on ${fd(k[1])}).`);else if(km-k[0]>60000)w.push(`Odometer ${nf(km)} is ${nf(km-k[0])} km above this truck's last entry. Check for a typing mistake.`)}
+function common(m,err){
+  const by=$('#by').value.trim();if(!by)err.push('Enter your name in Entered by.');
+  const d=$('#'+m+'-date').value||today();if(d>today())err.push('The date cannot be in the future.');
+  return d}
+function truckKm(m,err,w){
+  const tr=normTruck($('#'+m+'-truck').value),km=Math.round(+$('#'+m+'-km').value||0);
+  if(!isTruck(tr))err.push('Enter the truck number like BC8411.');
+  if(!km||km<1)err.push('Enter the odometer reading in km.');else if(isTruck(tr))kmWarn(tr,km,w);
+  return [tr,km]}
+const BUILD={
+ fit(err,w){const d=common('fit',err),[tr,km]=truckKm('fit',err,w),s=normSerial($('#fit-serial').value),pos=$('#fit-pos').value,off=$('#fit-off').value,r=BY[s];
+   if(s.length<5)err.push('Enter the tyre serial number.');if(!pos)err.push('Choose the position.');
+   const e={t:'fit',d,tr,km,s,pos};
+   if(s&&!r){const b=$('#fit-brand').value;if(!b)err.push('Choose the brand for this new serial number.');e.b=b;e.p=$('#fit-pattern').value.trim().toUpperCase()}
+   if(r&&r[3]===0&&r[4]!==tr)w.push(`This tyre is recorded on truck ${r[4]}. Saving will move it to ${tr}.`);
+   if(r&&r[3]===0&&r[4]===tr)err.push('This tyre is already on this truck. Use Rotate to change its position.');
+   if(r&&r[3]===3)w.push('This tyre is recorded as scrap.');
+   const out=[];if(off){if(off===s)err.push('The tyre coming off cannot be the tyre being fitted.');out.push({t:'rem',d,tr,km,s:off,dest:$('#fit-offdest').value,why:'Replaced'})}
+   else{const cap=pos.includes('Front')?1:2,occ=(TRUCKS[tr]||[]).filter(x=>x[3]===0&&x[5]===pos).length;if(occ>=cap)w.push(`${pos} on ${tr} already shows ${occ} tyre${occ>1?'s':''}. Choose the tyre coming off, or save anyway.`)}
+   out.push(e);return out},
+ rem(err,w){const d=common('rem',err),[tr,km]=truckKm('rem',err,w),s=$('#rem-serial').value;if(!s)err.push('Choose the tyre to remove.');
+   return [{t:'rem',d,tr,km,s,dest:$('#rem-dest').value,why:$('#rem-why').value}]},
+ rot(err,w){const d=common('rot',err),[tr,km]=truckKm('rot',err,w),s=$('#rot-serial').value,pos=$('#rot-pos').value,sw=$('#rot-swap').value;
+   if(!s)err.push('Choose the tyre to move.');if(!pos)err.push('Choose the new position.');
+   const r=BY[s];if(r&&r[5]===pos)err.push('The tyre is already at that position.');if(sw&&sw===s)err.push('Choose a different tyre to swap with.');
+   const out=[{t:'rot',d,tr,km,s,pos}];if(sw&&r){if(!r[5])err.push('The first tyre has no recorded position to swap into.');else out.push({t:'rot',d,tr,km,s:sw,pos:r[5]})}
+   return out},
+ reg(err,w){const d=common('reg',err),b=$('#reg-brand').value,p=$('#reg-pattern').value.trim().toUpperCase(),v=$('#reg-vendor').value.trim();
+   const L=[...new Set($('#reg-serials').value.split(/[\n,;]+/).map(normSerial).filter(Boolean))];
+   if(!b)err.push('Choose the brand.');if(!L.length)err.push('Enter at least one serial number, one per line.');
+   L.forEach(s=>{if(s.length<5)err.push(`${s} is too short to be a serial number.`);else if(BY[s])err.push(`${s} is already registered (${META.status[BY[s][3]]}).`)});
+   return L.map(s=>({t:'reg',d,s,b,p,v}))}
+};
+for(const m in F){
+  F[m].addEventListener('submit',async ev=>{
+    ev.preventDefault();const msg=$('#'+m+'-msg'),btn=$('#'+m+'-save');const err=[],w=[];const list=BUILD[m](err,w);
+    if(err.length){msg.className='msg bad';msg.innerHTML=err.map(esc).join('<br>');btn.dataset.ok='';btn.textContent=btn.dataset.label;return}
+    const sig=JSON.stringify(list);
+    if(w.length&&btn.dataset.ok!==sig){msg.className='msg warn';msg.innerHTML=w.map(esc).join('<br>');btn.dataset.ok=sig;btn.textContent='Save anyway';return}
+    btn.disabled=true;msg.className='msg';msg.textContent='Saving…';
+    try{await saveEntries(list);msg.className='msg good';msg.textContent=`Saved ${list.length} entr${list.length>1?'ies':'y'}.`;
+      const keepT=$('#'+m+'-truck')?$('#'+m+'-truck').value:'',keepK=$('#'+m+'-km')?$('#'+m+'-km').value:'';F[m].reset();
+      if(m!=='reg'){$('#'+m+'-truck').value=keepT;$('#'+m+'-km').value=keepK;state.truck=normTruck(keepT)}
+      $('#'+m+'-date').value=today();document.activeElement&&document.activeElement.blur();fillLists();
+    }catch(e){msg.className='msg bad';msg.textContent='Not saved: '+(e&&e.message?e.message:'the shared entry log could not be reached')+' Try again.'}
+    btn.disabled=dbState!=='ok';btn.dataset.ok='';btn.textContent=btn.dataset.label;
+  });
+  $('#'+m+'-date').value=today();
+}
+try{$('#by').value=localStorage.getItem('tt.by')||''}catch(e){}
+document.querySelectorAll('select.pos').forEach(s=>{s.innerHTML='<option value="">Choose position</option>'+POSLIST.map(p=>`<option>${p}</option>`).join('')});
+
+/* ---------- entry log ---------- */
+const TLAB={fit:'Fitted',rem:'Removed',rot:'Position changed',reg:'Registered'};
+function drawLog(){
+  const L=ENTRIES.slice().sort((a,b)=>b.at-a.at);
+  $('#logBody').innerHTML=L.slice(0,300).map(e=>{
+    const det=e.t==='fit'?`on ${e.tr}, ${e.pos||''}`:e.t==='rem'?`from ${e.tr} to ${e.dest||'Old pit'}${e.why?' ('+e.why+')':''}`:e.t==='rot'?`on ${e.tr} to ${e.pos||''}`:`${e.b||''} ${e.p||''}${e.v?' from '+e.v:''}`;
+    return `<tr class="${e.void?'void':''}"><td>${fd(e.d)}</td><td>${TLAB[e.t]||''}</td><td class="ser">${esc(e.s)}</td><td>${esc(det)}</td><td class="r num">${e.km?nf(e.km):''}</td><td>${esc(e.by||'')}</td><td>${e.void?'Cancelled':`<button class="cancel" data-void="${esc(e.id)}">Cancel entry</button>`}</td></tr>`}).join('')||'<tr><td colspan="7" style="color:var(--muted)">No entries have been made in this app yet.</td></tr>';
+}
+$('#logBody').addEventListener('click',async ev=>{
+  const b=ev.target.closest('[data-void]');if(!b)return;ev.stopPropagation();
+  if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirm cancel';return}
+  const e=ENTRIES.find(x=>x.id===b.dataset.void);if(!e)return;const pin=$('#pin').value;if(!pin){b.textContent='Enter the PIN in Tyre entry first';b.dataset.sure='';return}b.disabled=true;
+  try{await rpc('tyre_void_entry',{pin,entry_id:e.id});await pull();rebuild()}catch(x){b.disabled=false;b.textContent=(x.message||'Could not cancel')+'. Try again'}
+});
+
+/* ---------- tables ---------- */
+const agePill=r=>{const a=age(r[6]);return `<span class="pill ${a===2?'old':''}">${AGE[a]||'No date'}</span>`};
+const VIEWS={
+ 'old-pit':{title:'Old pit',f:r=>r[3]===2,ageDefault:0,note:'Removed tyres that can be reused. The stock ledger showed 478 old tyres on 16 Dec 2026, which is close to the count entered in the last 12 months; older entries have most likely been reissued or scrapped without the serial being recorded.',
+   cols:[['Tyre serial','ser',r=>esc(r[0])],['Brand','',r=>esc(r[1])],['Pattern','',r=>esc(r[2])],['Came off truck','',r=>esc(r[4])],['Came to pit','',r=>fd(r[6])],['KM at removal','r num',r=>r[7]?nf(r[7]):''],['Known running km','r num',r=>r[9]?nf(r[9]):''],['Entry age','',r=>agePill(r)]]},
+ 'new-tyres':{title:'New tyres',f:r=>r[3]===4,ageDefault:0,note:'Tyres received into new stock with no fitment recorded after. The stock ledger showed 29 new tyres on 16 Dec 2026, so most older rows here were issued without the serial being written at fitting. Tyres registered in this app appear here until they are fitted.',
+   cols:[['Tyre serial','ser',r=>esc(r[0])],['Brand','',r=>esc(r[1])],['Pattern','',r=>esc(r[2])],['Received on','',r=>fd(r[6])],['Received from','',r=>esc(r[4])],['Entry age','',r=>agePill(r)]]},
+ 'scrap':{title:'Scrap',f:r=>r[3]===3,ageDefault:-1,note:'Tyres whose latest entry is scrap. Scrap sales in the old register are recorded by count only, so this list includes tyres that have since been sold.',
+   cols:[['Tyre serial','ser',r=>esc(r[0])],['Brand','',r=>esc(r[1])],['Pattern','',r=>esc(r[2])],['Came off truck','',r=>esc(r[4])],['Scrapped on','',r=>fd(r[6])],['KM at removal','r num',r=>r[7]?nf(r[7]):''],['Known running km','r num',r=>r[9]?nf(r[9]):''],['Entry age','',r=>agePill(r)]]},
+ 'all-tyres':{title:'All tyres',f:r=>true,ageDefault:-1,note:'Every serial number, at the place given by its latest entry. Search by serial number, brand or truck.',
+   cols:[['Tyre serial','ser',r=>esc(r[0])],['Brand','',r=>esc(r[1])],['Where now','',r=>esc(META.status[r[3]])],['Truck or party','',r=>esc(r[4])],['Position','',r=>esc(r[5])],['Last entry','',r=>fd(r[6])],['Known running km','r num',r=>(r[9]+sinceOf(r))?nf(r[9]+sinceOf(r)):''],['Entry age','',r=>agePill(r)]]}
+};
+function tables(){
+  for(const id in VIEWS){
+    const V=VIEWS[id],el=$('#v-'+id);V.rows=T.filter(V.f).sort((a,b)=>(b[6]||'').localeCompare(a[6]||''));V.age=V.ageDefault;V.lim=150;V.q='';V.ready=true;
+    el.innerHTML=`<p class="note">${esc(V.note)}</p><div class="bar"><input type="search" id="q-${id}" placeholder="Search serial, brand or truck" aria-label="Search ${esc(V.title)}"><div class="chips" id="c-${id}"><button data-a="0">Last 12 months</button><button data-a="1">1 to 2 years ago</button><button data-a="2">Over 2 years ago</button><button data-a="-1">All</button></div><span class="count" id="n-${id}"></span></div><div class="tw"><table><thead><tr>${V.cols.map(c=>`<th class="${c[1].includes('r ')?'r':''}">${c[0]}</th>`).join('')}</tr></thead><tbody id="b-${id}"></tbody></table></div><button class="more" id="m-${id}">Show 150 more</button>`;
+    $('#q-'+id).addEventListener('input',e=>{V.q=e.target.value.trim().toUpperCase();V.lim=150;drawTable(id)});
+    $('#c-'+id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;V.age=+b.dataset.a;V.lim=150;drawTable(id)});
+    $('#m-'+id).addEventListener('click',()=>{V.lim+=150;drawTable(id)});
+    drawTable(id);
+  }
+}
+function drawTable(id){
+  const V=VIEWS[id];
+  const L=V.rows.filter(r=>(V.age<0||age(r[6])===V.age)&&(!V.q||r[0].includes(V.q)||(r[1]||'').toUpperCase().includes(V.q)||(r[4]||'').toUpperCase().includes(V.q)));
+  $('#b-'+id).innerHTML=L.slice(0,V.lim).map(r=>`<tr data-s="${esc(r[0])}">${V.cols.map(c=>`<td class="${c[1]}">${c[2](r)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${V.cols.length}" style="color:var(--muted);cursor:default">No tyres match.</td></tr>`;
+  $('#n-'+id).textContent=`${nf(L.length)} tyres`;
+  $('#m-'+id).style.display=L.length>V.lim?'':'none';
+  document.querySelectorAll('#c-'+id+' button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.a===V.age));
+}
+function route(){
+  const h=location.hash.slice(1);state.tab=(h==='trucks'||h==='entry'||h==='log'||VIEWS[h])?h:'trucks';hidePop();
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+state.tab));
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===state.tab));
+  if(state.tab==='trucks'&&BASE)drawTruck();
+}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)location.hash=b.dataset.tab});
+addEventListener('hashchange',route);
+document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab==='trucks'));
+setMode('fit');drawBanner();
+</script>
+
+</body>
+</html>
