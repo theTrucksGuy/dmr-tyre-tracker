@@ -25,6 +25,19 @@ button,input{font:inherit;color:inherit}
 </style>
 </head>
 <body>
+<style>
+#gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px}
+#gate[hidden]{display:none}
+#gate form{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:26px 22px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:14px}
+#gate h2{margin:0;font:700 24px var(--display);letter-spacing:.03em;text-transform:uppercase}
+#gate p{margin:0;color:var(--muted);font-size:14px}
+#gate input{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:14px;font-size:22px;letter-spacing:.4em;text-align:center;width:100%}
+#gate button{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:13px;font:600 18px var(--display);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+#gate .err{color:var(--warn);font-size:14px;min-height:1.2em}
+body.locked header,body.locked main{visibility:hidden}
+</style>
+<div id="gate"><form id="gateForm" novalidate><h2>DMR tyre tracker</h2><p>Enter the PIN to open the app.</p><input id="gatePin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" maxlength="12"><div class="err" id="gateErr" role="status"></div><button type="submit">Open</button></form></div>
+<script>document.body.classList.add('locked');</script>
 
 <style>
 header{padding:16px 20px 0;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line);background:var(--surface)}
@@ -341,9 +354,18 @@ const layoutOf=t=>(VEH[t]&&LAYOUT[VEH[t][1]])||null;
 const capOf=(t,pos)=>{const l=layoutOf(t),a=pos.replace(/^(LH|RH) /,'');if(l){const x=l.find(y=>y[0]===a);return x?x[1]:0}return a.includes('Front')?1:2};
 
 /* ---------- load base snapshot, then live entries ---------- */
-Promise.all([fetch('tyres.json').then(r=>r.json()),fetch('meta.json').then(r=>r.json()),fetch('vehicles.json').then(r=>r.json()).catch(()=>({}))]).then(([t,m,v])=>{
+function startApp(){Promise.all([fetch('tyres.json').then(r=>r.json()),fetch('meta.json').then(r=>r.json()),fetch('vehicles.json').then(r=>r.json()).catch(()=>({}))]).then(([t,m,v])=>{
   BASE=t;BASEMETA=m;VEH=v||{};rebuild();tables();route();connect();
-}).catch(()=>{$('#truckCard').innerHTML='<div class="loading">Could not load the tyre records. Reload the page to try again.</div>'});
+}).catch(()=>{$('#truckCard').innerHTML='<div class="loading">Could not load the tyre records. Reload the page to try again.</div>'})}
+const GATE='1cd810cc0737174395520337c25df206d1c1b922993e6db913dd9a8b30ea9cac';
+async function gateHash(p){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('dmr-tyre:'+p));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function openApp(){$('#gate').hidden=true;document.body.classList.remove('locked');startApp()}
+(function(){let ok=false;try{ok=localStorage.getItem('tt.gate')===GATE}catch(_){}
+  if(ok){openApp();return}
+  $('#gatePin').focus();
+  $('#gateForm').addEventListener('submit',async ev=>{ev.preventDefault();const h=await gateHash($('#gatePin').value.trim());
+    if(h===GATE){try{localStorage.setItem('tt.gate',GATE)}catch(_){}openApp()}else{$('#gateErr').textContent='Wrong PIN. Try again.';$('#gatePin').value='';$('#gatePin').focus()}});
+})();
 
 function rebuild(){
   T=BASE.map(r=>{const c=r.slice();c[11]=r[11].slice();return c});
