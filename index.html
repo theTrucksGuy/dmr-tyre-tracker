@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#24292b">
 <title>DMR tyre tracker</title>
 <meta name="robots" content="noindex,nofollow">
 <meta name="claude:search" content="Fleet tyre tracker for a trucking operation. Pick a truck to see a top-down wheel diagram with each tyre at its recorded position, and hover or tap a tyre to read its running history with dates, odometer readings and kilometres run. A tyre entry tab records fitting, removal, rotation and new tyre registration to a shared log, and other tabs list old pit tyres, new stock, scrap and every serial number.">
@@ -98,7 +99,7 @@ main{padding:18px 20px 60px}
   <section class="view on" id="v-trucks">
     <div class="trucks">
       <div class="rail">
-        <input id="truckSearch" type="search" placeholder="Find truck, e.g. BC8411" aria-label="Find truck">
+        <input id="truckSearch" type="search" placeholder="Find or change truck, e.g. BC8411" aria-label="Find truck">
         <div class="tlist" id="tlist"></div>
       </div>
       <div class="card" id="truckCard"><div class="loading">Loading tyre records…</div></div>
@@ -237,6 +238,63 @@ tr.void td{text-decoration:line-through;color:var(--muted)}tr.void td:last-child
 </style>
 <div id="pop" role="dialog" aria-label="Tyre history"></div>
 
+<style>
+/* phone layout: placed last so it wins over the section styles above */
+.tyre .b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.h-touch{display:none}
+@media (hover:none){.h-desk{display:none}.h-touch{display:inline}.tyre:hover{box-shadow:none}.tyre.pin{box-shadow:0 0 0 3px var(--accent)}tbody tr:hover{background:none}tbody tr.pin{background:var(--bg)}}
+@media (max-width:640px){
+  .h-desk{display:none}.h-touch{display:inline}
+  header{padding:12px 12px 0;gap:8px}
+  h1{font-size:22px}
+  .asof{font-size:12px}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:12.5px}
+  nav{margin:0 -12px;padding:0 6px;scrollbar-width:none}
+  nav::-webkit-scrollbar{display:none}
+  nav button{padding:10px 11px;font-size:15px}
+  main{padding:12px 12px 90px}
+  .trucks{grid-template-columns:1fr;gap:12px}
+  .rail input{padding:13px 12px;font-size:16px}
+  .tlist{display:none;max-height:46vh}
+  .rail.open .tlist{display:flex}
+  .tlist button{padding:12px}
+  .card{padding:12px}
+  .thead h2{font-size:28px}
+  .thead .meta{font-size:13px}
+  .legend{font-size:12px;gap:2px 12px}
+  .plan{gap:10px}
+  .cab{width:110px;height:28px}
+  .axle{grid-template-columns:minmax(0,1fr) 46px minmax(0,1fr)}
+  .spine{font-size:10px;letter-spacing:.03em;padding:0}
+  .spine span{padding:0 2px}
+  .side{gap:5px;flex-wrap:nowrap}
+  .side .tyre{flex:0 0 calc(50% - 3px);width:auto;min-width:0}
+  .tyre{min-height:72px;padding:6px 4px 6px 9px;border-radius:7px}
+  .tyre::before{width:4px}
+  .tyre .b{font-size:13px}
+  .tyre .s{font-size:9px;line-height:1.2}
+  .tyre .k{font-size:9.5px;line-height:1.2}
+  .tyre.empty{font-size:10.5px;padding:4px}
+  .loose{gap:6px}
+  .loose .tyre{flex:0 0 calc(33.333% - 4px);width:auto}
+  .bar input[type=search]{min-width:0;max-width:none;flex:1 1 100%;font-size:16px;padding:11px 12px}
+  .chips button{padding:8px 12px}
+  td,th{padding:8px 9px}
+  .entry form{grid-template-columns:1fr;padding:14px;gap:12px}
+  .idrow .byrow{width:100%}
+  .fld input,.fld select,.fld textarea,.byrow input,.pinline input{font-size:16px;padding:12px 10px}
+  .pinline input{width:100%}
+  .pinline button{padding:12px 16px;width:100%}
+  .savebtn{justify-self:stretch;padding:14px;font-size:18px}
+  #modes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #modes button{padding:12px 8px;font-size:14px;border-radius:8px}
+  #pop{left:0!important;right:0;bottom:0;top:auto!important;width:auto;max-width:none;max-height:72vh;border-radius:14px 14px 0 0;padding:16px 16px 24px;font-size:14.5px}
+  #pop .x{display:block;font-size:26px;right:10px;top:8px;padding:4px 8px}
+  #pop .acts button{flex:1;padding:12px}
+  .more{width:100%;padding:12px}
+  .cancel{padding:8px 10px}
+}
+</style>
 <script>
 const KIND=['Fitted new','Fitted from old pit','Fitted (came with vehicle)','Fitted remould','Fitted after repair','Removed to old pit','Removed to scrap','Received in new stock','Received as chassis tyre','Received in remould stock','Back from remoulder','Sent to remoulder','Received for repair','Sent for claim','Claim received','Scrap sold','Position changed'];
 const SRCVAR={'New':'--new','Old pit':'--old','Chassis (came with vehicle)':'--chassis','Remould':'--remould','Repaired':'--remould'};
@@ -353,7 +411,7 @@ function drawTruck(){
   const km=META.trucks[k];
   let h=`<div class="thead"><h2>${esc(k)}</h2><span class="meta">${ok.length} tyres on record${km?` · last odometer entry <span class="num">${nf(km[0])}</span> km on ${fd(km[1])}`:''}</span></div>
   <div class="legend"><span><i style="background:var(--new)"></i>Fitted new</span><span><i style="background:var(--old)"></i>From old pit</span><span><i style="background:var(--chassis)"></i>Came with vehicle</span><span><i style="background:var(--remould)"></i>Remould or repaired</span></div>
-  <p class="hint">Hover over a tyre to see its running history. Click a tyre to remove it or change its position. Click an empty slot to fit a tyre there.</p><div class="plan"><div class="cab">Cabin</div>`;
+  <p class="hint"><span class="h-desk">Hover over a tyre to see its running history. Click a tyre to remove it or change its position. Click an empty slot to fit a tyre there.</span><span class="h-touch">Tap a tyre to see its running history, remove it or change its position. Tap an empty slot to fit a tyre there.</span></p><div class="plan"><div class="cab">Cabin</div>`;
   const base=['Front 1','Dummy','Crown'];
   AXLES.forEach(a=>{
     const l=placed[a+'|LH']||[],r=placed[a+'|RH']||[];
@@ -399,7 +457,7 @@ function hidePop(){pop.classList.remove('on','pinned');document.querySelectorAll
 document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-s]');if(el&&!pinned&&!el.closest('#pop'))showPop(el)});
 document.addEventListener('mouseout',e=>{const el=e.target.closest('[data-s]');if(el&&!pinned&&!el.contains(e.relatedTarget))pop.classList.remove('on')});
 document.addEventListener('click',e=>{
-  const tb=e.target.closest('[data-truck]');if(tb){state.truck=tb.dataset.truck;try{localStorage.setItem('tt.truck',state.truck)}catch(_){}hidePop();drawTruck();return}
+  const tb=e.target.closest('[data-truck]');if(tb){state.truck=tb.dataset.truck;document.querySelector('.rail').classList.remove('open');$('#truckSearch').value='';$('#truckSearch').blur();drawList();try{localStorage.setItem('tt.truck',state.truck)}catch(_){}hidePop();drawTruck();return}
   const ef=e.target.closest('[data-fit]');if(ef){openForm('fit',{truck:state.truck,pos:ef.dataset.fit});return}
   if(e.target.closest('#pop')){
     const a=e.target.closest('[data-act]');
@@ -413,6 +471,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hidePop()});
 addEventListener('scroll',()=>{if(!pinned)pop.classList.remove('on')},true);
 $('#truckSearch').addEventListener('input',drawList);
+$('#truckSearch').addEventListener('focus',()=>document.querySelector('.rail').classList.add('open'));
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.rail'))document.querySelector('.rail').classList.remove('open')});
 
 /* ---------- entry forms ---------- */
 const F={fit:$('#f-fit'),rem:$('#f-rem'),rot:$('#f-rot'),reg:$('#f-reg')};
