@@ -240,6 +240,21 @@ tr.void td{text-decoration:line-through;color:var(--muted)}tr.void td:last-child
 
 <style>
 /* phone layout: placed last so it wins over the section styles above */
+#pop{width:440px;padding:12px 14px}
+#pop .dl{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:5px;margin:0 26px 10px 0}
+#pop .dr{display:flex;justify-content:space-between;gap:12px;padding:5px 10px;border-bottom:1px solid var(--line)}
+#pop .dr:last-child{border-bottom:0;font-weight:600}
+#pop .dk{font:600 11.5px var(--display);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;align-self:center}
+#pop .dv{text-align:right;font-variant-numeric:tabular-nums;word-break:break-word}
+#pop .dv.mono{font-family:var(--mono);font-size:13px}
+#pop .hw{overflow-x:auto;border:1px solid var(--line);border-radius:5px}
+#pop .ht{font-size:12.5px}
+#pop .ht th{font-size:11px;padding:5px 7px}
+#pop .ht{width:100%}
+#pop .ht td{padding:5px 6px;vertical-align:top;white-space:normal}
+#pop .ht td:first-child,#pop .ht td.r{white-space:nowrap}
+#pop .ht tbody tr{cursor:default}
+#pop .ht tbody tr:hover{background:none}
 .tyre .b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .h-touch{display:none}
 @media (hover:none){.h-desk{display:none}.h-touch{display:inline}.tyre:hover{box-shadow:none}.tyre.pin{box-shadow:0 0 0 3px var(--accent)}tbody tr:hover{background:none}tbody tr.pin{background:var(--bg)}}
@@ -291,6 +306,7 @@ tr.void td{text-decoration:line-through;color:var(--muted)}tr.void td:last-child
   #pop{left:0!important;right:0;bottom:0;top:auto!important;width:auto;max-width:none;max-height:72vh;border-radius:14px 14px 0 0;padding:16px 16px 24px;font-size:14.5px}
   #pop .x{display:block;font-size:26px;right:10px;top:8px;padding:4px 8px}
   #pop .acts button{flex:1;padding:12px}
+  #pop .dl{margin-right:34px}
   .more{width:100%;padding:12px}
   .cancel{padding:8px 10px}
 }
@@ -440,21 +456,21 @@ function drawTruck(){
 }
 
 /* ---------- history card ---------- */
+const KSHORT=['Fitted, new','Fitted, from old pit','Fitted, with vehicle','Fitted, remould','Fitted, repaired','To old pit','To scrap','Received new','Received with chassis','Received remould','Back from remoulder','To remoulder','For repair','To claim','Claim received','Scrap sold','Position changed'];
 function histHTML(r,pin){
-  const st=META.status[r[3]]||'';let now='';const s=sinceOf(r);
-  if(r[3]<=1)now=`<b>On truck ${esc(r[4])}</b>${r[5]?', '+esc(r[5]):''}${r[3]===1?' (doubtful)':''}<br>Fitted ${fd(r[6])}${r[7]?' at '+nf(r[7])+' km':''}${s?`<br><span class="ran">About ${nf(s)} km on this truck so far</span>`:''}`;
-  else now=`<b>${esc(st)}</b>${r[4]?' · '+esc(r[4]):''}<br>Since ${fd(r[6])}`;
-  let li='';
-  r[11].forEach(e=>{
-    const fit=e[1]<=4,dot=fit?'var(--new)':(e[1]===6?'var(--warn)':e[1]===5?'var(--old)':'var(--muted)');
-    let t=KIND[e[1]]||'Entry';
-    if(e[1]===16)t='Position changed to '+(e[4]||'?')+' on '+e[2];
-    else{if(isTruck(e[2]))t+=(fit?' on ':' from ')+e[2];else if(e[2])t+=' ('+e[2]+')';if(e[4])t+=', '+e[4]}
-    li+=`<li style="--dot:${dot}"><div class="d">${fd(e[0])}${e[3]?' · '+nf(e[3])+' km':''}</div><div>${esc(t)}</div>${e[6]?`<div class="d">Reason: ${esc(e[6])}</div>`:''}${e[5]?`<div class="ran">Ran ${nf(e[5])} km in this fitment</div>`:''}</li>`;
-  });
-  const tot=r[9]+s;
-  const acts=pin?(r[3]<=1?`<div class="acts"><button data-act="rem">Remove this tyre</button><button data-act="rot">Change position</button></div>`:`<div class="acts"><button data-act="fit">Fit on a truck</button></div>`):'';
-  return `<button class="x" aria-label="Close">×</button><h4>${esc(r[0])}</h4><div class="bp">${esc([r[1],r[2]].filter(Boolean).join(' · ')||'Brand not recorded')}</div><div class="now">${now}</div>${acts}<p class="hl">Running history</p><ol>${li}</ol><div class="tot">${tot?`<b>Known running: ${nf(tot)} km</b>`:'Running km cannot be worked out: an odometer reading is missing at fitting or removal.'}</div>`;
+  const st=META.status[r[3]]||'',s=sinceOf(r),tot=r[9]+s,on=r[3]<=1;
+  const row=(l,v,c)=>(v===''||v==null)?'':`<div class="dr"><span class="dk">${l}</span><span class="dv${c?' '+c:''}">${esc(v)}</span></div>`;
+  let d=row('Serial',r[0],'mono')+row('Brand',r[1]||'Not recorded')+row('Pattern',r[2]);
+  if(on){
+    d+=row('Status',r[3]===1?'On truck (doubtful)':'On truck')+row('Truck',(VEH[r[4]]&&VEH[r[4]][0])||r[4])+row('Position',r[5]||'Not recorded')+row('Fitted on',fd(r[6]))+row('Fitted from',r[8])+row('KM at fitting',r[7]?nf(r[7]):'Not recorded')+row('KM on this truck',s?nf(s):'');
+  }else{
+    d+=row('Status',st)+row(isTruck(r[4])?'Came off truck':'Party',r[4])+row('Since',fd(r[6]))+row('KM at removal',r[7]?nf(r[7]):'');
+  }
+  d+=row('Total known km',tot?nf(tot):'Not known');
+  const acts=pin?(on?`<div class="acts"><button data-act="rem">Remove this tyre</button><button data-act="rot">Change position</button></div>`:`<div class="acts"><button data-act="fit">Fit on a truck</button></div>`):'';
+  let tr='';
+  r[11].forEach(e=>{tr+=`<tr><td>${fd(e[0])}</td><td>${esc(KSHORT[e[1]]||'Entry')}${e[6]?'<br><span class="dk">'+esc(e[6])+'</span>':''}</td><td>${esc(e[2]||'')}</td><td>${esc(e[4]||'')}</td><td class="r num">${e[3]?nf(e[3]):''}</td><td class="r num">${e[5]?nf(e[5]):''}</td></tr>`});
+  return `<button class="x" aria-label="Close">×</button><div class="dl">${d}</div>${acts}<p class="hl">History</p><div class="hw"><table class="ht"><thead><tr><th>Date</th><th>Entry</th><th>Truck</th><th>Position</th><th class="r">KM</th><th class="r">Ran</th></tr></thead><tbody>${tr}</tbody></table></div>`;
 }
 const pop=$('#pop');let pinned=null;
 function showPop(el,pin){
@@ -465,8 +481,10 @@ function showPop(el,pin){
   pop.style.left=x+'px';pop.style.top=Math.max(8,Math.min(vh-hh-8,b.top-10))+'px';
 }
 function hidePop(){pop.classList.remove('on','pinned');document.querySelectorAll('.pin').forEach(e=>e.classList.remove('pin'));pinned=null}
-document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-s]');if(el&&!pinned&&!el.closest('#pop'))showPop(el)});
-document.addEventListener('mouseout',e=>{const el=e.target.closest('[data-s]');if(el&&!pinned&&!el.contains(e.relatedTarget))pop.classList.remove('on')});
+let lastTouch=0;document.addEventListener('touchstart',()=>{lastTouch=Date.now()},{capture:true,passive:true});
+const byTouch=()=>Date.now()-lastTouch<1500;
+document.addEventListener('mouseover',e=>{if(byTouch())return;const el=e.target.closest('[data-s]');if(el&&!pinned&&!el.closest('#pop'))showPop(el)});
+document.addEventListener('mouseout',e=>{if(byTouch())return;const el=e.target.closest('[data-s]');if(el&&!pinned&&!el.contains(e.relatedTarget))pop.classList.remove('on')});
 document.addEventListener('click',e=>{
   const tb=e.target.closest('[data-truck]');if(tb){state.truck=tb.dataset.truck;document.querySelector('.rail').classList.remove('open');$('#truckSearch').value='';$('#truckSearch').blur();drawList();try{localStorage.setItem('tt.truck',state.truck)}catch(_){}hidePop();drawTruck();return}
   const ef=e.target.closest('[data-fit]');if(ef){openForm('fit',{truck:state.truck,pos:ef.dataset.fit});return}
