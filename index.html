@@ -315,10 +315,14 @@ const age=d=>{if(!d)return 9;const n=(new Date(today())-new Date(d))/864e5;retur
 const AGE=['Last 12 months','1 to 2 years ago','Over 2 years ago'];
 const sinceOf=r=>{if(r[3]>1||!r[7])return 0;const k=META.trucks[r[4]];if(!k)return 0;const d=k[0]-r[7];return d>=0&&d<400000?d:0};
 const stIdx=n=>META.status.indexOf(n);
+let VEH={};
+const LAYOUT={12:[['Front 1',1],['Lifter',1],['Dummy',2],['Crown',2]],14:[['Front 1',1],['Front 2',1],['Lifter',1],['Dummy',2],['Crown',2]],16:[['Front 1',1],['Front 2',1],['Lifter',2],['Dummy',2],['Crown',2]],18:[['Front 1',1],['Lifter',2],['Dummy 1',2],['Dummy 2',2],['Crown',2]]};
+const layoutOf=t=>(VEH[t]&&LAYOUT[VEH[t][1]])||null;
+const capOf=(t,pos)=>{const l=layoutOf(t),a=pos.replace(/^(LH|RH) /,'');if(l){const x=l.find(y=>y[0]===a);return x?x[1]:0}return a.includes('Front')?1:2};
 
 /* ---------- load base snapshot, then live entries ---------- */
-Promise.all([fetch('tyres.json').then(r=>r.json()),fetch('meta.json').then(r=>r.json())]).then(([t,m])=>{
-  BASE=t;BASEMETA=m;rebuild();tables();route();connect();
+Promise.all([fetch('tyres.json').then(r=>r.json()),fetch('meta.json').then(r=>r.json()),fetch('vehicles.json').then(r=>r.json()).catch(()=>({}))]).then(([t,m,v])=>{
+  BASE=t;BASEMETA=m;VEH=v||{};rebuild();tables();route();connect();
 }).catch(()=>{$('#truckCard').innerHTML='<div class="loading">Could not load the tyre records. Reload the page to try again.</div>'});
 
 function rebuild(){
@@ -330,7 +334,7 @@ function rebuild(){
   const ok=T.filter(r=>r[3]===0).length,nt=Object.keys(TRUCKS).length;
   const op=T.filter(r=>r[3]===2&&age(r[6])===0).length,np=T.filter(r=>r[3]===4&&age(r[6])===0).length;
   $('#stats').innerHTML=`<span><b class="num">${nf(ok)}</b> tyres on <b class="num">${nt}</b> trucks</span><span><b class="num">${nf(op)}</b> in old pit (entered in last 12 months)</span><span><b class="num">${nf(np)}</b> in new stock (last 12 months)</span><span><b class="num">${nf(ENTRIES.filter(e=>!e.void).length)}</b> entries made in this app</span>`;
-  if(!TRUCKS[state.truck]){let best='',bn=-1;for(const k in TRUCKS){const n=TRUCKS[k].filter(r=>r[3]===0&&r[5]).length;if(n>bn){bn=n;best=k}}state.truck=best}
+  if(!TRUCKS[state.truck]&&!VEH[state.truck]){let best='',bn=-1;for(const k in TRUCKS){const n=TRUCKS[k].filter(r=>r[3]===0&&r[5]).length;if(n>bn){bn=n;best=k}}state.truck=best}
   drawList();drawTruck();
   for(const id in VIEWS)if(VIEWS[id].ready){VIEWS[id].rows=T.filter(VIEWS[id].f).sort((a,b)=>(b[6]||'').localeCompare(a[6]||''));drawTable(id)}
   drawLog();fillLists();
@@ -395,8 +399,8 @@ try{$('#pin').value=localStorage.getItem('tt.pin')||''}catch(e){}
 /* ---------- trucks view ---------- */
 function drawList(){
   const q=$('#truckSearch').value.trim().toUpperCase().replace(/\s/g,'');
-  const keys=Object.keys(TRUCKS).filter(k=>!q||k.includes(q)).sort();
-  $('#tlist').innerHTML=keys.map(k=>`<button data-truck="${esc(k)}" aria-current="${k===state.truck}"><span class="plate">${esc(k)}</span><span class="cnt num">${TRUCKS[k].filter(r=>r[3]===0).length} tyres</span></button>`).join('')||'<div class="loading" style="padding:12px">No truck matches.</div>';
+  const keys=[...new Set([...Object.keys(VEH),...Object.keys(TRUCKS)])].filter(k=>!q||k.includes(q)||(VEH[k]&&VEH[k][0].includes(q))).sort((a,b)=>(!VEH[a]-!VEH[b])||a.localeCompare(b));
+  $('#tlist').innerHTML=keys.map(k=>{const n=(TRUCKS[k]||[]).filter(r=>r[3]===0).length;return `<button data-truck="${esc(k)}" aria-current="${k===state.truck}"><span class="plate">${esc(k)}</span><span class="cnt num">${VEH[k]?n+' of '+VEH[k][1]:n+' tyres · not in vehicle list'}</span></button>`}).join('')||'<div class="loading" style="padding:12px">No truck matches.</div>';
 }
 function tile(r,extra){
   const v=SRCVAR[r[8]]||'--muted',s=sinceOf(r);
@@ -404,24 +408,31 @@ function tile(r,extra){
   return `<button class="tyre" data-s="${esc(r[0])}" style="--src:var(${v})"><span class="b">${esc(r[1]||'Brand ?')}</span><span class="s">${esc(r[0])}</span><span class="k">${esc(extra||k)}</span></button>`;
 }
 function drawTruck(){
-  const k=state.truck,L=TRUCKS[k]||[];
+  const k=state.truck,L=TRUCKS[k]||[],lay=layoutOf(k),veh=VEH[k];
   const ok=L.filter(r=>r[3]===0),doubt=L.filter(r=>r[3]===1);
-  const placed={},loose=[];
+  const placed={},loose=[],extra=[];
   ok.forEach(r=>{const m=/^(LH|RH) (.+)$/.exec(r[5]||'');if(m&&AXLES.includes(m[2])){(placed[m[2]+'|'+m[1]]=placed[m[2]+'|'+m[1]]||[]).push(r)}else loose.push(r)});
-  const km=META.trucks[k];
-  let h=`<div class="thead"><h2>${esc(k)}</h2><span class="meta">${ok.length} tyres on record${km?` · last odometer entry <span class="num">${nf(km[0])}</span> km on ${fd(km[1])}`:''}</span></div>
+  const km=META.trucks[k];let rows=[],filled=0;
+  if(lay){
+    lay.forEach(([a,cap])=>{const row={a,cap};['LH','RH'].forEach(sd=>{const arr=placed[a+'|'+sd]||[];row[sd]=arr.slice(0,cap);filled+=row[sd].length;extra.push(...arr.slice(cap));delete placed[a+'|'+sd]});rows.push(row)});
+    for(const key in placed)extra.push(...placed[key]);
+  }else{
+    const base=['Front 1','Dummy','Crown'];
+    AXLES.forEach(a=>{const l=placed[a+'|LH']||[],r=placed[a+'|RH']||[];
+      if(!l.length&&!r.length&&!base.includes(a))return;
+      if(a==='Dummy'&&!l.length&&!r.length&&(placed['Dummy 1|LH']||placed['Dummy 1|RH']||placed['Dummy 2|LH']||placed['Dummy 2|RH']))return;
+      rows.push({a,cap:a.startsWith('Front')?1:(a==='Crown'||a.startsWith('Dummy')?2:0),LH:l,RH:r})});
+  }
+  const meta=veh?`${veh[1]}-tyre vehicle · <b>${filled} of ${veh[1]}</b> positions have a tyre on record`:`${ok.length} tyres on record · not in the vehicle list`;
+  let h=`<div class="thead"><h2>${esc(veh?veh[0]:k)}</h2><span class="meta">${meta}${km?` · last odometer entry <span class="num">${nf(km[0])}</span> km on ${fd(km[1])}`:''}</span></div>
   <div class="legend"><span><i style="background:var(--new)"></i>Fitted new</span><span><i style="background:var(--old)"></i>From old pit</span><span><i style="background:var(--chassis)"></i>Came with vehicle</span><span><i style="background:var(--remould)"></i>Remould or repaired</span></div>
   <p class="hint"><span class="h-desk">Hover over a tyre to see its running history. Click a tyre to remove it or change its position. Click an empty slot to fit a tyre there.</span><span class="h-touch">Tap a tyre to see its running history, remove it or change its position. Tap an empty slot to fit a tyre there.</span></p><div class="plan"><div class="cab">Cabin</div>`;
-  const base=['Front 1','Dummy','Crown'];
-  AXLES.forEach(a=>{
-    const l=placed[a+'|LH']||[],r=placed[a+'|RH']||[];
-    if(!l.length&&!r.length&&!base.includes(a))return;
-    if(a==='Dummy'&&!l.length&&!r.length&&(placed['Dummy 1|LH']||placed['Dummy 1|RH']||placed['Dummy 2|LH']||placed['Dummy 2|RH']))return;
-    const cap=a.startsWith('Front')?1:(a==='Crown'||a.startsWith('Dummy')?2:0);
-    const fill=(arr,side)=>arr.map(x=>tile(x)).join('')+Array(Math.max(0,cap-arr.length)).fill(`<button class="tyre empty" data-fit="${side} ${esc(a)}">No record<br>Fit tyre</button>`).join('');
-    h+=`<div class="axle"><div class="side lh">${fill(l,'LH')}</div><div class="spine"><span>${esc(a)}</span></div><div class="side rh">${fill(r,'RH')}</div></div>`;
+  rows.forEach(row=>{
+    const fill=(arr,side)=>arr.map(x=>tile(x)).join('')+Array(Math.max(0,row.cap-arr.length)).fill(`<button class="tyre empty" data-fit="${side} ${esc(row.a)}">No record<br>Fit tyre</button>`).join('');
+    h+=`<div class="axle"><div class="side lh">${fill(row.LH,'LH')}</div><div class="spine"><span>${esc(row.a)}</span></div><div class="side rh">${fill(row.RH,'RH')}</div></div>`;
   });
   h+='</div>';
+  if(extra.length)h+=`<div class="sub"><h3>Position does not fit this truck (${extra.length})</h3><p>Recorded at a position a ${veh?veh[1]:''}-tyre vehicle does not have, or more tyres than the position holds. Tap one to correct its position or record its removal.</p><div class="loose">${extra.map(x=>tile(x,x[5])).join('')}</div></div>`;
   if(loose.length)h+=`<div class="sub"><h3>On this truck, position not recorded (${loose.length})</h3><p>Fitted before positions were written in the register. Click a tyre and choose Change position to place it.</p><div class="loose">${loose.map(x=>tile(x)).join('')}</div></div>`;
   if(doubt.length)h+=`<div class="sub doubt"><h3>Doubtful (${doubt.length})</h3><p>A newer tyre is recorded at the same position and no removal was entered for these, so they have probably already come off. Click one and choose Remove to record where it went.</p><div class="loose">${doubt.map(x=>tile(x,x[5]||'Position ?')).join('')}</div></div>`;
   $('#truckCard').innerHTML=h;
@@ -483,14 +494,16 @@ $('#modes').addEventListener('click',e=>{const b=e.target.closest('button');if(b
 function openForm(m,p){
   location.hash='entry';setMode(m);
   if(p.truck){$('#'+m+'-truck').value=p.truck}
+  setPos('fit-pos',$('#fit-truck').value);setPos('rot-pos',$('#rot-truck').value);
   if(m==='fit'){if(p.pos)$('#fit-pos').value=p.pos;if(p.serial)$('#fit-serial').value=p.serial;fitOff()}
   if(m==='rem'){truckTyres('rem-truck','rem-serial');if(p.serial)$('#rem-serial').value=p.serial}
   if(m==='rot'){truckTyres('rot-truck','rot-serial');truckTyres('rot-truck','rot-swap',true);if(p.serial)$('#rot-serial').value=p.serial}
   const kmf=$('#'+m+'-km');if(kmf)kmf.focus();
 }
+function setPos(sid,truck){const sel=$('#'+sid),cur=sel.value,lay=layoutOf(normTruck(truck));const L=lay?lay.flatMap(x=>['LH '+x[0],'RH '+x[0]]):POSLIST;sel.innerHTML='<option value="">Choose position</option>'+L.map(p=>`<option>${p}</option>`).join('');if(L.includes(cur))sel.value=cur}
 function fillLists(){
   if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#v-entry'))return;
-  $('#dl-trucks').innerHTML=Object.keys(TRUCKS).sort().map(k=>`<option value="${esc(k)}">`).join('');
+  $('#dl-trucks').innerHTML=[...new Set([...Object.keys(VEH),...Object.keys(TRUCKS)])].sort().map(k=>`<option value="${esc(k)}">`).join('');
   const stock=T.filter(r=>r[3]===4||r[3]===2||META.status[r[3]]==='Remould stock').sort((a,b)=>(b[6]||'').localeCompare(a[6]||'')).slice(0,1500);
   $('#dl-stock').innerHTML=stock.map(r=>`<option value="${esc(r[0])}">${esc(META.status[r[3]]+' · '+(r[1]||''))}</option>`).join('');
   truckTyres('rem-truck','rem-serial');truckTyres('rot-truck','rot-serial');truckTyres('rot-truck','rot-swap',true);fitOff();
@@ -511,9 +524,10 @@ function fitOff(){
   $('#fit-newrow').hidden=!s||!!r;
   $('#fit-info').textContent=!s?'':r?`${r[1]||'Brand ?'} ${r[2]||''} · now: ${META.status[r[3]]}${r[3]<=1?' '+r[4]:''}`:'Not registered yet. Give the brand and it will be registered and fitted.';
 }
+$('#fit-truck').addEventListener('input',()=>setPos('fit-pos',$('#fit-truck').value));
 ['fit-truck','fit-pos','fit-serial'].forEach(id=>$('#'+id).addEventListener('input',fitOff));
 $('#rem-truck').addEventListener('input',()=>truckTyres('rem-truck','rem-serial'));
-$('#rot-truck').addEventListener('input',()=>{truckTyres('rot-truck','rot-serial');truckTyres('rot-truck','rot-swap',true)});
+$('#rot-truck').addEventListener('input',()=>{setPos('rot-pos',$('#rot-truck').value);truckTyres('rot-truck','rot-serial');truckTyres('rot-truck','rot-swap',true)});
 function kmWarn(t,km,w){const k=META.trucks[t];if(!k)return;if(km<k[0])w.push(`Odometer ${nf(km)} is lower than this truck's last entry (${nf(k[0])} km on ${fd(k[1])}).`);else if(km-k[0]>60000)w.push(`Odometer ${nf(km)} is ${nf(km-k[0])} km above this truck's last entry. Check for a typing mistake.`)}
 function common(m,err){
   const by=$('#by').value.trim();if(!by)err.push('Enter your name in Entered by.');
@@ -533,7 +547,7 @@ const BUILD={
    if(r&&r[3]===0&&r[4]===tr)err.push('This tyre is already on this truck. Use Rotate to change its position.');
    if(r&&r[3]===3)w.push('This tyre is recorded as scrap.');
    const out=[];if(off){if(off===s)err.push('The tyre coming off cannot be the tyre being fitted.');out.push({t:'rem',d,tr,km,s:off,dest:$('#fit-offdest').value,why:'Replaced'})}
-   else{const cap=pos.includes('Front')?1:2,occ=(TRUCKS[tr]||[]).filter(x=>x[3]===0&&x[5]===pos).length;if(occ>=cap)w.push(`${pos} on ${tr} already shows ${occ} tyre${occ>1?'s':''}. Choose the tyre coming off, or save anyway.`)}
+   else{const cap=capOf(tr,pos)||1,occ=(TRUCKS[tr]||[]).filter(x=>x[3]===0&&x[5]===pos).length;if(occ>=cap)w.push(`${pos} on ${tr} already shows ${occ} tyre${occ>1?'s':''}. Choose the tyre coming off, or save anyway.`)}
    out.push(e);return out},
  rem(err,w){const d=common('rem',err),[tr,km]=truckKm('rem',err,w),s=$('#rem-serial').value;if(!s)err.push('Choose the tyre to remove.');
    return [{t:'rem',d,tr,km,s,dest:$('#rem-dest').value,why:$('#rem-why').value}]},
