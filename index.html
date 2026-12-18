@@ -2,7 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DMR Tyres">
+<meta name="application-name" content="DMR Tyres">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <meta name="theme-color" content="#24292b">
 <title>DMR tyre tracker</title>
 <meta name="robots" content="noindex,nofollow">
@@ -38,7 +47,7 @@ button,input{font:inherit;color:inherit}
 body.locked header,body.locked main{visibility:hidden}
 </style>
 <div id="gate"><form id="gateForm" novalidate><h2>DMR tyre tracker</h2><p>Enter your name and the PIN to open the app.</p><input id="gateName" type="text" autocomplete="name" placeholder="Your name" aria-label="Your name" class="gname"><input id="gatePin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" placeholder="PIN" maxlength="12"><div class="err" id="gateErr" role="status"></div><button type="submit">Open</button></form></div>
-<script>document.body.classList.add('locked');</script>
+<script>document.body.classList.add('locked');if(navigator.standalone||matchMedia('(display-mode: standalone)').matches)document.documentElement.classList.add('app');</script>
 
 <style>
 header{padding:16px 20px 0;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line);background:var(--surface)}
@@ -325,6 +334,30 @@ tr.void td{text-decoration:line-through;color:var(--muted)}tr.void td:last-child
   .more{width:100%;padding:12px}
   .cancel{padding:8px 10px}
 }
+</style>
+<style>
+/* app mode: home-screen launch on iPad / iPhone */
+html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+button,.tyre,[data-s],nav,.chips{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,a,input,select,textarea,.tyre,tbody tr{touch-action:manipulation}
+@media (hover:none){input,select,textarea{font-size:16px!important}}
+header{position:sticky;top:0;z-index:30;padding-top:max(16px,env(safe-area-inset-top));padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
+main{padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right));padding-bottom:max(60px,calc(env(safe-area-inset-bottom) + 40px))}
+#gate{padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#gate form::before{content:"";display:block;width:72px;height:72px;border-radius:16px;background:url(apple-touch-icon.png) center/cover;margin-bottom:4px}
+html.app,html.app body{overscroll-behavior:none}
+html.app body{min-height:100%}
+html.app .stats{display:none}
+html.app .tlist{max-height:calc(100vh - 230px)}
+@media (min-width:641px) and (hover:none){
+  .trucks{grid-template-columns:250px minmax(0,1fr)}
+  .rail{position:sticky;top:calc(env(safe-area-inset-top) + 104px)}
+  .tlist button{padding:11px 12px}
+  nav button{padding:12px 16px}
+  .tyre{width:112px;min-height:82px}
+  #pop{max-height:min(640px,calc(100vh - 40px))}
+}
+@media (max-width:640px){header{padding-top:max(12px,env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}main{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}#pop{padding-bottom:max(24px,env(safe-area-inset-bottom))}}
 </style>
 <script>
 const KIND=['Fitted new','Fitted from old pit','Fitted (came with vehicle)','Fitted remould','Fitted after repair','Removed to old pit','Removed to scrap','Received in new stock','Received as chassis tyre','Received in remould stock','Back from remoulder','Sent to remoulder','Received for repair','Sent for claim','Claim received','Scrap sold','Position changed'];
