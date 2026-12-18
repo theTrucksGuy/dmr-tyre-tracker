@@ -33,10 +33,11 @@ button,input{font:inherit;color:inherit}
 #gate p{margin:0;color:var(--muted);font-size:14px}
 #gate input{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:14px;font-size:22px;letter-spacing:.4em;text-align:center;width:100%}
 #gate button{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:13px;font:600 18px var(--display);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+#gate input.gname{font-size:17px;letter-spacing:normal;text-align:left}
 #gate .err{color:var(--warn);font-size:14px;min-height:1.2em}
 body.locked header,body.locked main{visibility:hidden}
 </style>
-<div id="gate"><form id="gateForm" novalidate><h2>DMR tyre tracker</h2><p>Enter the PIN to open the app.</p><input id="gatePin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" maxlength="12"><div class="err" id="gateErr" role="status"></div><button type="submit">Open</button></form></div>
+<div id="gate"><form id="gateForm" novalidate><h2>DMR tyre tracker</h2><p>Enter your name and the PIN to open the app.</p><input id="gateName" type="text" autocomplete="name" placeholder="Your name" aria-label="Your name" class="gname"><input id="gatePin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" placeholder="PIN" maxlength="12"><div class="err" id="gateErr" role="status"></div><button type="submit">Open</button></form></div>
 <script>document.body.classList.add('locked');</script>
 
 <style>
@@ -153,6 +154,7 @@ td.r,th.r{text-align:right}
 .fld input,.fld select,.fld textarea,.byrow input{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:9px 10px;width:100%;font-size:15px}
 .fld textarea{min-height:120px;font-family:var(--mono);font-size:13px}
 .fld small{color:var(--muted);font-size:12.5px}
+.who{font-size:15px}.who button{background:none;border:1px solid var(--line);border-radius:5px;padding:4px 10px;margin-left:8px;cursor:pointer;font-size:13px}
 .byrow{display:flex;flex-direction:column;gap:4px;width:240px;max-width:100%}.idrow{display:flex;gap:14px;flex-wrap:wrap}
 .pinline{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.pinline input{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:8px 10px;width:170px}.pinline button{background:var(--rubber);color:var(--rubber-ink);border:0;border-radius:5px;padding:8px 14px;cursor:pointer}
 .savebtn{grid-column:1/-1;justify-self:start;background:var(--accent);color:#fff;border:0;border-radius:5px;padding:10px 22px;font:600 17px var(--display);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
@@ -166,7 +168,7 @@ tr.void td{text-decoration:line-through;color:var(--muted)}tr.void td:last-child
   <section class="view" id="v-entry">
     <div class="entry">
       <div id="dbnote"></div>
-      <div class="idrow"><div class="byrow"><label for="by">Entered by</label><input id="by" type="text" autocomplete="name" placeholder="Your name"></div></div>
+      <div class="who">Entering as <b id="whoName"></b> <button type="button" id="switchUser">Switch user</button><input id="by" type="hidden"></div>
       <div class="chips" id="modes"><button type="button" data-m="fit">Fit tyre</button><button type="button" data-m="rem">Remove tyre</button><button type="button" data-m="rot">Rotate</button><button type="button" data-m="reg">Register new tyres</button></div>
       <datalist id="dl-trucks"></datalist><datalist id="dl-stock"></datalist>
 
@@ -355,12 +357,18 @@ function startApp(){Promise.all([fetch('tyres.json').then(r=>r.json()),fetch('me
 }).catch(()=>{$('#truckCard').innerHTML='<div class="loading">Could not load the tyre records. Reload the page to try again.</div>'})}
 const GATE='1cd810cc0737174395520337c25df206d1c1b922993e6db913dd9a8b30ea9cac';
 async function gateHash(p){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('dmr-tyre:'+p));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-function openApp(){$('#gate').hidden=true;document.body.classList.remove('locked');startApp()}
-(function(){let ok=false;try{ok=localStorage.getItem('tt.gate')===GATE}catch(_){}
-  if(ok){gateHash(getPin()).then(h=>{if(h===GATE)openApp();else $('#gatePin').focus()});return}
-  $('#gatePin').focus();
-  $('#gateForm').addEventListener('submit',async ev=>{ev.preventDefault();const h=await gateHash($('#gatePin').value.trim());
-    if(h===GATE){try{localStorage.setItem('tt.gate',GATE);localStorage.setItem('tt.pin',$('#gatePin').value.trim())}catch(_){}openApp()}else{$('#gateErr').textContent='Wrong PIN. Try again.';$('#gatePin').value='';$('#gatePin').focus()}});
+function openApp(name){$('#by').value=name;$('#whoName').textContent=name;$('#gate').hidden=true;document.body.classList.remove('locked');if(!BASE)startApp()}
+function showGate(){document.body.classList.add('locked');$('#gate').hidden=false;$('#gatePin').value='';$('#gateErr').textContent='';try{$('#gateName').value=localStorage.getItem('tt.by')||''}catch(_){}($('#gateName').value?$('#gatePin'):$('#gateName')).focus()}
+(function(){
+  try{localStorage.removeItem('tt.gate');localStorage.removeItem('tt.pin')}catch(_){}
+  let ss=null;try{ss=JSON.parse(sessionStorage.getItem('tt.sess')||'null')}catch(_){}
+  if(ss&&ss.n&&ss.p){gateHash(ss.p).then(h=>{if(h===GATE)openApp(ss.n);else showGate()})}else showGate();
+  $('#gateForm').addEventListener('submit',async ev=>{ev.preventDefault();const n=$('#gateName').value.trim().replace(/\s+/g,' '),p=$('#gatePin').value.trim();
+    if(n.length<2){$('#gateErr').textContent='Enter your name.';$('#gateName').focus();return}
+    if(await gateHash(p)!==GATE){$('#gateErr').textContent='Wrong PIN. Try again.';$('#gatePin').value='';$('#gatePin').focus();return}
+    try{localStorage.setItem('tt.by',n);sessionStorage.setItem('tt.sess',JSON.stringify({n,p}))}catch(_){}
+    openApp(n)});
+  $('#switchUser').addEventListener('click',()=>{try{sessionStorage.removeItem('tt.sess')}catch(_){}showGate()});
 })();
 
 function rebuild(){
@@ -401,7 +409,7 @@ function applyEntry(e){
 const SB='https://hyeowoulrgdprhnebclo.supabase.co',KEY='sb_publishable_M5N3_yPSXkw7LTBsKhiaEw_jDLzYC8o';
 const HD={apikey:KEY,Authorization:'Bearer '+KEY,'Content-Type':'application/json'};
 let EMAP={},lastUp='',pulling=false;
-function getPin(){try{return localStorage.getItem('tt.pin')||''}catch(_){return ''}}
+function getPin(){try{return (JSON.parse(sessionStorage.getItem('tt.sess')||'{}').p)||''}catch(_){return ''}}
 async function rpc(fn,args){const r=await fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:HD,body:JSON.stringify(args||{})});const j=await r.json().catch(()=>null);if(!r.ok)throw new Error((j&&j.message)||'The server refused the request.');return j}
 async function pull(){
   if(pulling)return false;pulling=true;let changed=false;
@@ -428,7 +436,6 @@ async function saveEntries(list){
   const pin=getPin();if(!pin)throw new Error('Reload the page and enter the PIN again.');
   const now=Date.now(),by=$('#by').value.trim();
   await rpc('tyre_add_entries',{pin,entries:list.map((x,i)=>Object.assign({by,at:now+i},x))});
-  try{localStorage.setItem('tt.by',by)}catch(_){}
   await pull();rebuild();
 }
 
@@ -531,7 +538,7 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('.rail'))docume
 
 async function saveOdo(btn){
   const r=BY[pop.dataset.s],msg=$('#odo-msg'),km=Math.round(+$('#odo-km').value||0),fk=Math.round(+$('#odo-fk').value||0),err=[],w=[];
-  if(!$('#by').value.trim())err.push('Enter your name in the Tyre entry tab first.');
+  
   if(!km&&fk===(r[7]||0))err.push('Enter the odometer reading in km.');
   if(km)kmWarn(r[4],km,w);
   const now=km||(META.trucks[r[4]]||[0])[0];
